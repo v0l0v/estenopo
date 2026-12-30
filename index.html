@@ -58,6 +58,14 @@
             <div id="sceneHint" class="scene-hint-text">Cocción rápida: entre 10 y 14 segundos.</div>
             <div id="sceneLore" class="scene-desc">...</div>
           </div>
+          <div id="meterCalibration" class="field-group meter-calibration" hidden>
+            <div class="label-row">
+              <label for="evComp">Calibrar fotómetro (compensación EV)</label>
+              <span class="spec-chip" id="evCompValue">0.0 EV</span>
+            </div>
+            <input id="evComp" class="ev-range" type="range" min="-6" max="4" step="0.5" value="0" aria-label="Compensación EV del fotómetro">
+            <p class="editor-hint">La cámara del dispositivo autoajusta la luz: mueve esta compensación hasta que la EV medida coincida con la luz real de tu escena.</p>
+          </div>
           <p id="imageError" class="image-error" role="status" aria-live="polite"></p>
 
           <div class="field-group">
@@ -147,6 +155,7 @@
             </div>
             <div class="calc-grid">
               <div class="calc-row"><span class="calc-k">Luz escena (EV)</span><span class="calc-v" id="calcEv">—</span></div>
+              <div class="calc-row"><span class="calc-k">Luz medida (aprox.)</span><span class="calc-v" id="calcLux">—</span></div>
               <div class="calc-row"><span class="calc-k">Medición (sin reciprocidad)</span><span class="calc-v" id="calcMetered">—</span></div>
               <div class="calc-row"><span class="calc-k">Corregida (reciprocidad)</span><span class="calc-v" id="calcCorrected">—</span></div>
             </div>
@@ -364,6 +373,7 @@
   <script src="js/audio.js"></script>
   <script src="js/photo-catalog.js"></script>
   <script src="js/exposure.js"></script>
+  <script src="js/light-meter.js"></script>
   <script src="js/pinhole-engine.js"></script>
   <script src="js/darkroom.js"></script>
   <script src="js/app.js"></script>

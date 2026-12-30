@@ -49,9 +49,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const calcTime = document.getElementById('calcTime');
   const calcTimeDetail = document.getElementById('calcTimeDetail');
   const calcEv = document.getElementById('calcEv');
+  const calcLux = document.getElementById('calcLux');
   const calcMetered = document.getElementById('calcMetered');
   const calcCorrected = document.getElementById('calcCorrected');
   const calcNote = document.getElementById('calcNote');
+  const meterCalibration = document.getElementById('meterCalibration');
+  const evComp = document.getElementById('evComp');
+  const evCompValue = document.getElementById('evCompValue');
   const btnFlipCamera = document.getElementById('btnFlipCamera');
   const flipCameraText = document.getElementById('flipCameraText');
   const gafferTape = document.getElementById('gafferTape');
@@ -99,6 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // --- State ---
   const Store = window.EstenopoExposure;
+  const LightMeter = window.EstenopoLightMeter;
   let currentSceneKey = 'camara_estenopica';
 
   function isDeviceCameraScene(key) {
@@ -110,7 +115,10 @@ document.addEventListener('DOMContentLoaded', () => {
   let exposureInterval = null;
   let exposureRAF = null;
   let webcamLightInterval = null;
-  let webcamSmoothedLuma = null;
+  let evCompensation = 0;
+  let webcamSmoothedEV = null;          // EV sin compensar, suavizada
+  let webcamSmoothedLinearLuma = null;  // luminancia lineal para el negativo
+  let webcamLastLuma = null;            // luma sRGB para la etiqueta de luz
   let webcamRec = { idealTime: 12.0, timeTolerance: 3.5 };
   let elapsedExposure = 0;
   let developedNegativeData = null;
@@ -223,9 +231,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function getSceneEV() {
     if (isWebcam) {
-      if (webcamSmoothedLuma == null) return 12;
-      // Map luminancia 0..255 a EV aproximado 6..16
-      return 6 + (Math.max(0, Math.min(255, webcamSmoothedLuma)) / 255) * 10;
+      // EV fotométrica estimada a partir de la luz lineal + calibración del usuario
+      return (webcamSmoothedEV != null ? webcamSmoothedEV : LightMeter.EV_REF) + evCompensation;
     }
     return Store.SCENE_EV[currentSceneKey] ?? 14;
   }
@@ -253,12 +260,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const tolerance = Math.max(1.5, target * 0.25);
 
     // Update calc display
+    const lux = LightMeter.evToApproxLux(ev);
     calcTime.textContent = Store.formatSeconds(corrected);
     calcTimeDetail.textContent = `objetivo simulador: ${target.toFixed(1)} s (±${tolerance.toFixed(1)} s)`;
     calcEv.textContent = `EV ${ev.toFixed(1)} · ${Store.evLabel(ev)}`;
+    calcLux.textContent = `≈ ${LightMeter.formatLux(lux)}${webcamLastLuma != null ? ` · luma ${Math.round(webcamLastLuma)}` : ''}`;
     calcMetered.textContent = Store.formatSeconds(metered);
     calcCorrected.textContent = Store.formatSeconds(corrected) + (wasCapped ? ' (sim. limitado a 120 s)' : '');
-    calcNote.textContent = `f/${r.fNumber ? r.fNumber.toFixed(1) : '—'} · ISO ${paper.iso} · ${paper.name}. ${wasCapped ? 'La exposición real es muy larga; el simulador limita el objetivo a 120 s.' : 'Usa este tiempo como guía para tu toma real.'}`;
+    calcNote.textContent = `t = (N² / 2^EV) × (100/ISO) con N = f/Ø y reciprocidad p=${Number(paper.reciprocityP).toFixed(2)} del papel ${paper.name}. ${wasCapped ? 'La exposición real supera 120 s; el simulador acorta el objetivo para poder jugar.' : 'Usa este tiempo como guía para tu toma real.'}`;
 
     // Update scene hint/light to reflect calculation.
     // In webcam mode this is the baseline; updateWebcamExposureRecommendation()
@@ -267,18 +276,20 @@ document.addEventListener('DOMContentLoaded', () => {
       sceneLight.textContent = `${Store.evLabel(ev)} (EV ${ev.toFixed(0)})`;
       sceneHint.textContent = `Exposición recomendada: ${Store.formatSeconds(corrected)} (f/${r.fNumber ? r.fNumber.toFixed(0) : '—'}, ISO ${paper.iso}).`;
     } else {
-      const lumaKnown = webcamSmoothedLuma != null;
-      const lightLabel = !lumaKnown ? '💡 Luz de tu entorno'
-        : webcamSmoothedLuma >= 170 ? '☀️ Luz ambiente alta'
-        : webcamSmoothedLuma >= 110 ? '🌤️ Luz ambiente media'
-        : webcamSmoothedLuma >= 60 ? '☁️ Luz ambiente baja'
-        : '🌙 Luz ambiente muy baja';
-      const lumaPart = lumaKnown ? `, luma ${Math.round(webcamSmoothedLuma)}` : '';
-      sceneLight.textContent = `${lightLabel}${lumaPart} (EV ${ev.toFixed(1)})`;
+      const lumaKnown = webcamLastLuma != null;
+      // La etiqueta describe la luz calibrada (EV/lux), no el brillo sRGB
+      // normalizado por la autoexposición del dispositivo.
+      const lightLabel = ev >= 15 ? '☀️ Sol brillante'
+        : ev >= 13.5 ? '🌤️ Luz diurna / sol suave'
+        : ev >= 11.5 ? '⛅ Nublado / sombra abierta'
+        : ev >= 9 ? '☁️ Interior luminoso / atardecer'
+        : '🌙 Luz baja';
+      const lumaPart = lumaKnown ? ` · luma ${Math.round(webcamLastLuma)}` : '';
+      sceneLight.textContent = `${lightLabel} (EV ${ev.toFixed(1)} ≈ ${LightMeter.formatLux(lux)}${lumaPart})`;
       sceneHint.textContent = isFinite(corrected)
-        ? `Recomendado: ${Store.formatSeconds(corrected)} · objetivo simulador ${target.toFixed(1)} s (±${tolerance.toFixed(1)} s). f/${r.fNumber ? r.fNumber.toFixed(0) : '—'}, ISO ${paper.iso}.`
+        ? `f/${r.fNumber ? r.fNumber.toFixed(0) : '—'} + papel ISO ${paper.iso} → ${Store.formatSeconds(corrected)}${wasCapped ? ` (simulador: ${target.toFixed(1)} s ±${tolerance.toFixed(1)} s)` : ` (±${tolerance.toFixed(1)} s)`}.`
         : 'Midiendo luz… la exposición se calculará con tu cámara y papel.';
-      sceneLore.textContent = 'La exposición se calcula con tu cámara y papel según la luz medida. Posa inmóvil o muévete para crear estelas fantasma.';
+      sceneLore.textContent = 'Luz medida con la cámara del dispositivo y ajustada a tu cámara estenopeica y papel. Posa inmóvil o muévete para crear estelas fantasma.';
     }
 
     // Set simulator target
@@ -294,7 +305,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const cam = getCurrentCamera();
     const paper = getCurrentPaper();
     const N = cam ? Store.fNumber(cam.focalLengthMm, cam.pinholeMm) : null;
-    const camLabel = cam ? `${cam.name} f/${N ? N.toFixed(0) : '—'}` : 'Cámara estenopeica';
+    const cameraLabel = cam ? `${cam.name} f/${N ? N.toFixed(0) : '—'}` : 'Cámara estenopeica';
     const paperLabel = paper ? `${paper.name}` : 'Papel fotosensible';
 
     if (isDeviceCameraScene(currentSceneKey)) {
@@ -329,6 +340,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (isDeviceCameraScene(sceneKey)) {
       isWebcam = true;
+      meterCalibration.hidden = false;
       referencePhoto.style.display = 'none';
       webcamVideo.style.display = 'block';
       btnFlipCamera.hidden = false;
@@ -339,7 +351,9 @@ document.addEventListener('DOMContentLoaded', () => {
       initWebcam();
     } else {
       isWebcam = false;
+      meterCalibration.hidden = true;
       stopWebcam();
+      pinholeEngine.setReferenceLuminance(null);
       webcamVideo.style.display = 'none';
       webcamVideo.style.transform = '';
       referencePhoto.style.display = 'block';
@@ -370,48 +384,36 @@ document.addEventListener('DOMContentLoaded', () => {
     targetWindowMarker.style.width = `${Math.max(2, maxIdealPct - minIdealPct)}%`;
   }
 
-  function measureWebcamLuminance() {
-    if (!webcamVideo || webcamVideo.readyState < 2 || webcamVideo.videoWidth === 0) return null;
-    const w = 64;
-    const h = 40;
-    const c = measureWebcamLuminance._canvas || (measureWebcamLuminance._canvas = document.createElement('canvas'));
-    if (c.width !== w) { c.width = w; c.height = h; }
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    try {
-      ctx.drawImage(webcamVideo, 0, 0, w, h);
-      const data = ctx.getImageData(0, 0, w, h).data;
-      let sum = 0;
-      const n = data.length / 4;
-      for (let i = 0; i < data.length; i += 4) {
-        // Luma aproximada (Rec. 709)
-        sum += data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722;
-      }
-      return sum / n;
-    } catch (_) {
-      return null;
-    }
-  }
-
   function updateWebcamExposureRecommendation() {
     if (!isWebcam) return;
-    const luma = measureWebcamLuminance();
-    if (luma != null) {
-      webcamSmoothedLuma = (webcamSmoothedLuma == null) ? luma : (webcamSmoothedLuma * 0.7 + luma * 0.3);
+    const reading = LightMeter.measureVideo(webcamVideo, evCompensation);
+    if (reading && reading.rawEv != null) {
+      webcamLastLuma = reading.luma;
+      // Suavizado en dominio logarítmico (EV) para evitar saltos bruscos
+      webcamSmoothedEV = webcamSmoothedEV == null
+        ? reading.rawEv
+        : webcamSmoothedEV * 0.7 + reading.rawEv * 0.3;
+      webcamSmoothedLinearLuma = webcamSmoothedLinearLuma == null
+        ? reading.linearLuma
+        : webcamSmoothedLinearLuma * 0.65 + reading.linearLuma * 0.35;
+      pinholeEngine.setReferenceLuminance(webcamSmoothedLinearLuma);
     }
-    // Recalculate exposure using EV derived from luminance (or fallback) + actual camera/paper.
-    // recalcExposure() also refreshes the scene hint/light for webcam mode.
+    // recalcExposure() combina la EV medida con f/ de la lata e ISO/p del papel.
     recalcExposure();
   }
 
   function startWebcamLightMeter() {
     stopWebcamLightMeter();
-    webcamSmoothedLuma = null;
+    webcamSmoothedEV = null;
+    webcamSmoothedLinearLuma = null;
+    webcamLastLuma = null;
+    pinholeEngine.setReferenceLuminance(null);
     // Primer muestreo rápido y luego periódico
     updateWebcamExposureRecommendation();
     webcamLightInterval = setInterval(() => {
       if (!isWebcam || pinholeEngine.isExposing) return;
       updateWebcamExposureRecommendation();
-    }, 800);
+    }, 600);
   }
 
   function stopWebcamLightMeter() {
@@ -427,7 +429,10 @@ document.addEventListener('DOMContentLoaded', () => {
       referencePhoto.style.display = 'none';
       webcamVideo.style.display = 'none';
       btnFlipCamera.hidden = true;
-      webcamSmoothedLuma = null;
+      webcamSmoothedEV = null;
+      webcamSmoothedLinearLuma = null;
+      webcamLastLuma = null;
+      pinholeEngine.setReferenceLuminance(null);
       recalcExposure();
       return;
     }
@@ -467,7 +472,10 @@ document.addEventListener('DOMContentLoaded', () => {
         referencePhoto.style.display = 'none';
         webcamVideo.style.display = 'none';
         btnFlipCamera.hidden = true;
-        webcamSmoothedLuma = null;
+        webcamSmoothedEV = null;
+        webcamSmoothedLinearLuma = null;
+        webcamLastLuma = null;
+        pinholeEngine.setReferenceLuminance(null);
         recalcExposure();
       }
     }
@@ -795,7 +803,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (actual > ideal + tol) expStatus = actual > (ideal * 1.8) ? 'severe_over' : 'over';
 
     if (expStatus === 'perfect') {
-      verdictExposureText.textContent = `🎯 Luz clavada: ${actual.toFixed(1)}s (${diffPct >= 0 ? '+' : ''}${diffPct}% vs ${ideal}s objetivo). Rango tonal completo.`;
+      verdictExposureText.textContent = `🎯 Luz clavada: ${actual.toFixed(1)}s (${diffPct >= 0 ? '+' : ''}${diffPct}% vs ${ideal.toFixed(1)}s objetivo). Rango tonal completo.`;
       verdictExposureText.style.color = '#7fb069';
     } else if (expStatus === 'under') {
       verdictExposureText.textContent = `⏳ Subexpuesta: ${actual.toFixed(1)}s (${diffPct}% vs ${ideal}s). Faltó tiempo al sol.`;
@@ -1125,12 +1133,36 @@ document.addEventListener('DOMContentLoaded', () => {
 
   btnFlipCamera.addEventListener('click', () => { flipCamera().catch(() => {}); });
 
+  function updateEvCompUI() {
+    evComp.value = String(evCompensation);
+    evCompValue.textContent = `${evCompensation >= 0 ? '+' : ''}${evCompensation.toFixed(1)} EV`;
+  }
+  evComp.addEventListener('input', () => {
+    evCompensation = parseFloat(evComp.value) || 0;
+    updateEvCompUI();
+    Store.saveSettings({
+      ...Store.loadSettings(),
+      cameraId: currentCameraId,
+      paperId: currentPaperId,
+      facingMode: webcamFacingMode,
+      evCompensation
+    });
+    if (isWebcam && !pinholeEngine.isExposing) {
+      // La EV suavizada es sin compensar: recalcExposure() suma el nuevo valor al instante
+      recalcExposure();
+    }
+  });
+
   // --- Init ---
   (function init() {
     const settings = Store.loadSettings();
     currentCameraId = settings.cameraId || Store.getCameras()[0]?.id || null;
     currentPaperId = settings.paperId || Store.getPapers()[0]?.id || null;
     webcamFacingMode = settings.facingMode === 'user' ? 'user' : 'environment';
+    evCompensation = isFinite(Number(settings.evCompensation))
+      ? Math.max(-6, Math.min(4, Number(settings.evCompensation)))
+      : 0;
+    updateEvCompUI();
     updateFlipButtonLabel();
 
     populateCameraSelect();

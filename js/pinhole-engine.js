@@ -1,6 +1,14 @@
 // Pinhole Engine: simulación de cámara estenopeica.
 // - Modo foto: genera negativo a partir de una imagen estática y el tiempo de exposición.
 // - Modo webcam: acumula fotogramas reales (las partes en movimiento se desvanecen).
+// La acumulación se hace en luz lineal (sRGB des-gamma): la densidad del
+// negativo responde a la exposición relativa H = (L / L_ref) * (t / t_objetivo).
+
+const SRGB_LINEAR = new Float32Array(256);
+for (let i = 0; i < 256; i++) {
+  const c = i / 255;
+  SRGB_LINEAR[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
 
 class PinholeEngine {
   constructor(width = 800, height = 500) {
@@ -20,11 +28,13 @@ class PinholeEngine {
     this.accumR = new Float32Array(width * height);
     this.accumG = new Float32Array(width * height);
     this.accumB = new Float32Array(width * height);
+    this.workLum = new Float32Array(width * height);
 
     this.frameCount = 0;
     this.isExposing = false;
     this.exposureStartTime = 0;
     this.totalExposureTime = 0;
+    this.referenceLuminance = null;
 
     this.curvatures = {
       cilindrica: 0.65,
@@ -43,11 +53,18 @@ class PinholeEngine {
     this.targetScene = sceneMeta || null;
   }
 
+  // Luminancia lineal media de la escena que produce gris medio al exposar
+  // el tiempo objetivo. Si no se conoce, se usa la media del propio fotograma.
+  setReferenceLuminance(luma) {
+    this.referenceLuminance = (isFinite(luma) && luma > 0.005) ? Number(luma) : null;
+  }
+
   reset() {
     this.isExposing = false;
     this.frameCount = 0;
     this.totalExposureTime = 0;
     this.exposureStartTime = 0;
+    this.referenceLuminance = null;
     this.accumR.fill(0);
     this.accumG.fill(0);
     this.accumB.fill(0);
@@ -89,9 +106,9 @@ class PinholeEngine {
     const len = w * h;
     for (let i = 0; i < len; i++) {
       const idx = i * 4;
-      this.accumR[i] += data[idx];
-      this.accumG[i] += data[idx + 1];
-      this.accumB[i] += data[idx + 2];
+      this.accumR[i] += SRGB_LINEAR[data[idx]];
+      this.accumG[i] += SRGB_LINEAR[data[idx + 1]];
+      this.accumB[i] += SRGB_LINEAR[data[idx + 2]];
     }
     this.frameCount++;
   }
@@ -109,10 +126,12 @@ class PinholeEngine {
   }
 
   // Genera el negativo. Si hay acumulación real (webcam), la usa.
-  // Si no, usa la imagen estática escalada por ratio de exposición.
+  // Si no, usa la imagen estática. En ambos casos la exposición se evalúa
+  // en luz lineal: H = (L_píxel / L_referencia) * (t_real / t_objetivo).
   generateNegativeFromSource(baseImageElement) {
     const w = this.width;
     const h = this.height;
+    const len = w * h;
     const hasAccumulation = this.frameCount > 0;
 
     let baseData = null;
@@ -128,6 +147,26 @@ class PinholeEngine {
       baseData = this.sourceCtx.getImageData(0, 0, w, h).data;
     }
 
+    // Promedio de luminancia lineal por píxel (des-hace el gamma sRGB)
+    const workLum = this.workLum;
+    let lumSum = 0;
+    for (let i = 0; i < len; i++) {
+      let lum;
+      if (hasAccumulation) {
+        const r = this.accumR[i] / this.frameCount;
+        const g = this.accumG[i] / this.frameCount;
+        const b = this.accumB[i] / this.frameCount;
+        lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      } else {
+        const idx = i * 4;
+        lum = 0.2126 * SRGB_LINEAR[baseData[idx]]
+          + 0.7152 * SRGB_LINEAR[baseData[idx + 1]]
+          + 0.0722 * SRGB_LINEAR[baseData[idx + 2]];
+      }
+      workLum[i] = lum;
+      lumSum += lum;
+    }
+
     const imgData = this.outputCtx.createImageData(w, h);
     const data = imgData.data;
     const curvature = this.curvatures[this.currentCan] || 0.5;
@@ -136,10 +175,11 @@ class PinholeEngine {
     const maxRadius = Math.hypot(centerX, centerY);
     const expRatio = this.getExposureRatio();
 
-    // Para acumulación real: normalizamos por nº de frames y por tiempo ideal
-    // para que el "punto óptimo" sea comparable al modo foto.
-    const ideal = (this.targetScene && this.targetScene.idealTime) ? this.targetScene.idealTime : 12.0;
-    const accumScale = hasAccumulation ? (1 / this.frameCount) * (this.totalExposureTime / ideal) : 0;
+    // Luminancia de referencia: la del fotómetro en modo cámara, o la media
+    // de la imagen en modo estático. Al exponer el tiempo recomendado, el
+    // promedio de la escena cae en gris medio.
+    const meanLum = lumSum / len;
+    const refLum = Math.max(0.02, this.referenceLuminance || meanLum);
 
     for (let y = 0; y < h; y++) {
       const dy = y - centerY;
@@ -162,32 +202,19 @@ class PinholeEngine {
           continue;
         }
 
-        const srcI = sy * w + sx;
-        let lum;
-        if (hasAccumulation) {
-          const r = this.accumR[srcI] * accumScale;
-          const g = this.accumG[srcI] * accumScale;
-          const b = this.accumB[srcI] * accumScale;
-          lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        } else {
-          const srcIdx = srcI * 4;
-          lum = 0.299 * baseData[srcIdx] + 0.587 * baseData[srcIdx + 1] + 0.114 * baseData[srcIdx + 2];
-          lum = lum * expRatio;
-        }
-
-        // Viñeteo óptico (cos4 aproximado)
+        // Viñeteo óptico (cos4 aproximado), aplicado a la luz lineal
         const dist = Math.hypot(dx, dy);
         const vignette = Math.max(0, 1 - Math.pow(dist / maxRadius, 2.0) * 0.65);
-        const exposedLight = lum * vignette;
+        const H = (workLum[sy * w + sx] / refLum) * expRatio * vignette;
 
-        // Negativo: mucha luz -> denso/oscuro; poca luz -> claro
-        let negVal = 255 - exposedLight;
+        // Curva característica: mucha luz -> negativo denso/oscuro
+        const density = 1 - Math.exp(-0.85 * H);
+        let negVal = 255 * (1 - density);
 
         // Solarización suave en sobreexposición extrema
-        const solarThreshold = 2.8;
-        if (expRatio > solarThreshold && lum > 160) {
-          const t = Math.min(1, (expRatio - solarThreshold) / 1.5);
-          negVal = negVal * (1 - t) + ((exposedLight - 255) * 0.4) * t;
+        if (expRatio > 2.8 && H > 2.4) {
+          const t = Math.min(1, (expRatio - 2.8) / 1.5);
+          negVal = negVal * (1 - t) + Math.min(255, 255 * (density - 0.65) * 0.7) * t;
         }
 
         negVal = Math.max(0, Math.min(255, negVal));
