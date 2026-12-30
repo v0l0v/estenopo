@@ -256,10 +256,25 @@ document.addEventListener('DOMContentLoaded', () => {
     calcCorrected.textContent = Store.formatSeconds(corrected) + (wasCapped ? ' (sim. limitado a 120 s)' : '');
     calcNote.textContent = `f/${r.fNumber ? r.fNumber.toFixed(1) : '—'} · ISO ${paper.iso} · ${paper.name}. ${wasCapped ? 'La exposición real es muy larga; el simulador limita el objetivo a 120 s.' : 'Usa este tiempo como guía para tu toma real.'}`;
 
-    // Update scene hint to reflect calculation (for photo scenes; webcam has its own live text)
+    // Update scene hint/light to reflect calculation.
+    // In webcam mode this is the baseline; updateWebcamExposureRecommendation()
+    // will refine it with the live luminance label when a reading is available.
     if (!isWebcam) {
       sceneLight.textContent = `${Store.evLabel(ev)} (EV ${ev.toFixed(0)})`;
       sceneHint.textContent = `Exposición recomendada: ${Store.formatSeconds(corrected)} (f/${r.fNumber ? r.fNumber.toFixed(0) : '—'}, ISO ${paper.iso}).`;
+    } else {
+      const lumaKnown = webcamSmoothedLuma != null;
+      const lightLabel = !lumaKnown ? '💡 Luz de tu entorno'
+        : webcamSmoothedLuma >= 170 ? '☀️ Luz ambiente alta'
+        : webcamSmoothedLuma >= 110 ? '🌤️ Luz ambiente media'
+        : webcamSmoothedLuma >= 60 ? '☁️ Luz ambiente baja'
+        : '🌙 Luz ambiente muy baja';
+      const lumaPart = lumaKnown ? `, luma ${Math.round(webcamSmoothedLuma)}` : '';
+      sceneLight.textContent = `${lightLabel}${lumaPart} (EV ${ev.toFixed(1)})`;
+      sceneHint.textContent = isFinite(corrected)
+        ? `Recomendado: ${Store.formatSeconds(corrected)} · objetivo simulador ${target.toFixed(1)} s (±${tolerance.toFixed(1)} s). f/${r.fNumber ? r.fNumber.toFixed(0) : '—'}, ISO ${paper.iso}.`
+        : 'Midiendo luz… la exposición se calculará con tu cámara y papel.';
+      sceneLore.textContent = 'La exposición se calcula con tu cámara y papel según la luz medida. Posa inmóvil o muévete para crear estelas fantasma.';
     }
 
     // Set simulator target
@@ -373,21 +388,12 @@ document.addEventListener('DOMContentLoaded', () => {
   function updateWebcamExposureRecommendation() {
     if (!isWebcam) return;
     const luma = measureWebcamLuminance();
-    if (luma == null) return;
-    webcamSmoothedLuma = (webcamSmoothedLuma == null) ? luma : (webcamSmoothedLuma * 0.7 + luma * 0.3);
-    // Recalculate exposure using EV derived from luminance + actual camera/paper
-    const res = recalcExposure();
-    // Add luminance context to hint
-    const ev = res ? res.ev : (6 + (webcamSmoothedLuma / 255) * 10);
-    const lightLabel = webcamSmoothedLuma >= 170 ? '☀️ Luz ambiente alta'
-      : webcamSmoothedLuma >= 110 ? '🌤️ Luz ambiente media'
-      : webcamSmoothedLuma >= 60 ? '☁️ Luz ambiente baja'
-      : '🌙 Luz ambiente muy baja';
-    sceneLight.textContent = `${lightLabel} (luma ${Math.round(webcamSmoothedLuma)}, EV ${ev.toFixed(1)})`;
-    if (res && isFinite(res.correctedSeconds)) {
-      sceneHint.textContent = `Recomendado: ${Store.formatSeconds(res.correctedSeconds)} · objetivo simulador ${res.target.toFixed(1)} s (±${res.tolerance.toFixed(1)} s).`;
+    if (luma != null) {
+      webcamSmoothedLuma = (webcamSmoothedLuma == null) ? luma : (webcamSmoothedLuma * 0.7 + luma * 0.3);
     }
-    sceneLore.textContent = 'La exposición se calcula con tu cámara y papel según la luz medida. Posa inmóvil o muévete para crear estelas fantasma.';
+    // Recalculate exposure using EV derived from luminance (or fallback) + actual camera/paper.
+    // recalcExposure() also refreshes the scene hint/light for webcam mode.
+    recalcExposure();
   }
 
   function startWebcamLightMeter() {
