@@ -99,7 +99,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // --- State ---
   const Store = window.EstenopoExposure;
-  let currentSceneKey = 'paris_torre_eiffel';
+  let currentSceneKey = 'camara_estenopica';
+
+  function isDeviceCameraScene(key) {
+    return key === 'webcam' || key === 'camara_estenopica';
+  }
   let isWebcam = false;
   let webcamStream = null;
   let webcamFacingMode = 'environment'; // default trasera en móvil
@@ -293,14 +297,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const camLabel = cam ? `${cam.name} f/${N ? N.toFixed(0) : '—'}` : 'Cámara estenopeica';
     const paperLabel = paper ? `${paper.name}` : 'Papel fotosensible';
 
-    if (currentSceneKey === 'webcam') {
+    if (isDeviceCameraScene(currentSceneKey)) {
+      const isMeterOnly = currentSceneKey === 'camara_estenopica';
       return {
-        title: 'Retrato en Vivo (cámara)',
+        title: isMeterOnly ? 'Cámara estenopeica (medidor de luz)' : 'Retrato en vivo (webcam)',
         idealTime: webcamRec.idealTime,
         timeTolerance: webcamRec.timeTolerance,
         lightCondition: sceneLight.textContent || '💡 Luz de tu entorno',
         hint: sceneHint.textContent || 'Tiempo estimado según luz medida.',
-        lore: 'Posa inmóvil para quedar nítido, o muévete para crear estelas fantasma.',
+        lore: isMeterOnly
+          ? 'Usa la cámara del dispositivo como fotómetro: la exposición se calcula con tu cámara estenopeica y tu papel seleccionados.'
+          : 'Posa inmóvil para quedar nítido, o muévete para crear estelas fantasma.',
         cameraLabel,
         paperLabel
       };
@@ -320,7 +327,7 @@ document.addEventListener('DOMContentLoaded', () => {
     currentSceneKey = sceneKey;
     showImageError('');
 
-    if (sceneKey === 'webcam') {
+    if (isDeviceCameraScene(sceneKey)) {
       isWebcam = true;
       referencePhoto.style.display = 'none';
       webcamVideo.style.display = 'block';
@@ -414,9 +421,14 @@ document.addEventListener('DOMContentLoaded', () => {
   async function initWebcam() {
     stopWebcam();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      showImageError('Tu navegador no soporta cámara (getUserMedia).');
-      sceneSelect.value = 'paris_torre_eiffel';
-      updateSceneInfo('paris_torre_eiffel');
+      showImageError('Tu navegador no soporta cámara (getUserMedia). Puedes usar el cálculo manual con la EV estimada.');
+      // Sin cámara: mantener modo webcam/cálculo con EV de respaldo.
+      isWebcam = true;
+      referencePhoto.style.display = 'none';
+      webcamVideo.style.display = 'none';
+      btnFlipCamera.hidden = true;
+      webcamSmoothedLuma = null;
+      recalcExposure();
       return;
     }
     try {
@@ -450,9 +462,13 @@ document.addEventListener('DOMContentLoaded', () => {
         updateFlipButtonLabel();
         updateFlipVisibility();
       } catch (err2) {
-        showImageError('No se pudo acceder a la cámara. Se vuelve a la escena de París.');
-        sceneSelect.value = 'paris_torre_eiffel';
-        updateSceneInfo('paris_torre_eiffel');
+        showImageError('No se pudo acceder a la cámara. Se usará una EV de respaldo; ajusta la exposición según tu luz real.');
+        isWebcam = true;
+        referencePhoto.style.display = 'none';
+        webcamVideo.style.display = 'none';
+        btnFlipCamera.hidden = true;
+        webcamSmoothedLuma = null;
+        recalcExposure();
       }
     }
   }
