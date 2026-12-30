@@ -28,7 +28,7 @@
   function evFromLinearLuma(linearLuma, compensationEV = 0) {
     const Y = Number(linearLuma);
     const comp = Number(compensationEV) || 0;
-    if (!isFinite(Y) || Y <= 0) return null;
+    if (!isFinite(Y) || Y < 0) return null;
     return Math.log2(Math.max(1e-4, Y) / MID_GRAY) + EV_REF + comp;
   }
 

@@ -8,6 +8,8 @@ class Darkroom {
     this.onStateChange = null;
     this.onTick = null;
     this.timer = null;
+    this.agitateTimeout = null;
+    this.stageTimeout = null;
     this.reset();
   }
 
@@ -15,6 +17,7 @@ class Darkroom {
     this.stopTimer();
     this.stage = 'ready';
     this.negativeData = null;
+    this.developedNegativeData = null;
     this.currentData = null;
     this.isAgitating = false;
     this.devSeconds = 0;
@@ -36,11 +39,21 @@ class Darkroom {
       clearInterval(this.timer);
       this.timer = null;
     }
+    if (this.agitateTimeout) {
+      clearTimeout(this.agitateTimeout);
+      this.agitateTimeout = null;
+    }
+    if (this.stageTimeout) {
+      clearTimeout(this.stageTimeout);
+      this.stageTimeout = null;
+    }
   }
 
   loadNegative(negativeImageData) {
     this.stopTimer();
     this.negativeData = negativeImageData;
+    this.developedNegativeData = null;
+    this.isAgitating = false;
     this.stage = 'ready';
     this.devSeconds = 0;
     this.effectiveDevSeconds = 0;
@@ -63,8 +76,17 @@ class Darkroom {
 
   agitate() {
     window.fotolataAudio?.playTraySlosh?.();
+    if (this.agitateTimeout) {
+      clearTimeout(this.agitateTimeout);
+      this.agitateTimeout = null;
+    }
     this.isAgitating = true;
-    setTimeout(() => { this.isAgitating = false; }, 600);
+    this.render();
+    this.agitateTimeout = setTimeout(() => {
+      this.agitateTimeout = null;
+      this.isAgitating = false;
+      this.render();
+    }, 600);
   }
 
   startDeveloping() {
@@ -144,7 +166,9 @@ class Darkroom {
     }
 
     this.notifyState();
-    setTimeout(() => {
+    if (this.stageTimeout) clearTimeout(this.stageTimeout);
+    this.stageTimeout = setTimeout(() => {
+      this.stageTimeout = null;
       this.stage = 'stopped';
       this.notifyState();
       if (onComplete) onComplete();
@@ -156,7 +180,9 @@ class Darkroom {
     this.stage = 'fixing';
     this.notifyState();
     this.agitate();
-    setTimeout(() => {
+    if (this.stageTimeout) clearTimeout(this.stageTimeout);
+    this.stageTimeout = setTimeout(() => {
+      this.stageTimeout = null;
       this.stage = 'fixed';
       this.notifyState();
       if (onComplete) onComplete();
@@ -165,13 +191,20 @@ class Darkroom {
 
   createPositive(pinholeEngine, tone = 'classic') {
     if (!this.currentData || !pinholeEngine) return;
+    if (!this.developedNegativeData) {
+      this.developedNegativeData = new ImageData(
+        new Uint8ClampedArray(this.currentData.data),
+        this.currentData.width,
+        this.currentData.height
+      );
+    }
     this.paperTone = tone;
     this.stage = 'positive';
     this.notifyState();
     window.fotolataAudio?.playCanResonance?.(520, 0.4, 0.2);
 
     const devReport = { chemicalFog: this.chemicalFog, devRatio: this.devRatio };
-    this.currentData = pinholeEngine.createContactPositive(this.currentData, tone, devReport);
+    this.currentData = pinholeEngine.createContactPositive(this.developedNegativeData, tone, devReport);
     this.render();
   }
 

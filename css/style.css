@@ -181,6 +181,8 @@ main {
   flex-direction: column;
   gap: 1.3rem;
   box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .card-title {
@@ -215,6 +217,9 @@ main {
   cursor: pointer;
   outline: none;
   transition: border-color 0.2s;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .custom-select:focus {
@@ -531,6 +536,8 @@ main {
   align-items: center;
   position: relative;
   box-shadow: 0 15px 40px rgba(0,0,0,0.4);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .camera-tin {
@@ -669,7 +676,7 @@ main {
   display: flex;
   gap: 0.75rem;
   width: 100%;
-  max-width: 900px;
+  max-width: 760px;
   flex-wrap: wrap;
 }
 
@@ -986,6 +993,15 @@ main {
   gap: 0.5rem;
   font-size: 0.82rem;
   color: #b07d7d;
+}
+
+.paper-tone-selector label {
+  white-space: nowrap;
+}
+
+.paper-tone-selector .custom-select {
+  width: auto;
+  flex: 1 1 auto;
 }
 
 /* =====================================================
@@ -1311,7 +1327,53 @@ footer {
   filter: brightness(1.1);
 }
 
-#webcamVideo { transform: scaleX(-1); } /* espejo para selfie, más natural */
+#webcamVideo { transform: none; } /* JS aplica espejo solo en cámara frontal */
+
+/* Header actions & UI mode toggle */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.label-minimal { display: none; }
+
+.step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ui-mode-btn {
+  background: transparent;
+  color: var(--gold-accent);
+  border: 1px solid var(--border-subtle);
+  padding: 0.5rem 0.9rem;
+  border-radius: 20px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.ui-mode-btn:hover {
+  background: rgba(212, 163, 115, 0.12);
+  border-color: var(--gold-accent);
+}
+
+.ui-mode-btn:focus-visible {
+  outline: 2px solid var(--gold-accent);
+  outline-offset: 3px;
+}
+
+.ui-mode-icon {
+  font-size: 0.95rem;
+  line-height: 1;
+}
 
 /* Mejor feedback de estado de cinta */
 .shutter-cover.open .gaffer-tape {
@@ -1322,10 +1384,11 @@ footer {
 @media (max-width: 700px) {
   header { padding: 1rem; }
   .brand h1 { font-size: 1.4rem; }
+  .header-actions { width: 100%; justify-content: space-between; }
   .step-nav { width: 100%; justify-content: space-between; }
   .step-btn { padding: 0.5rem 0.6rem; font-size: 0.75rem; }
-  .chemical-monitor { grid-template-columns: 1fr; }
-  .trays-wrapper { grid-template-columns: 1fr; }
+  .chemical-monitor { flex-direction: column; align-items: stretch; gap: 0.75rem; }
+  .trays-wrapper { flex-direction: column; align-items: stretch; }
   .gallery-actions { flex-direction: column; }
 }
 
@@ -1334,4 +1397,872 @@ footer {
   border-color: #e63946 !important;
   color: #fff !important;
   box-shadow: 0 0 12px rgba(230,57,70,0.25);
+}
+
+/* =====================================================================
+   MODO MINIMALISTA (body.ui-minimal)
+   Estética de instrumento analógico / fotómetro limpio y funcional
+   ===================================================================== */
+body.ui-minimal {
+  --bg-color: #0d0d0d;
+  --bg-panel: #141414;
+  --bg-darkroom: #090202;
+  --text-main: #f2f2f0;
+  --text-dim: #8a8a86;
+  --gold-accent: #ebe7df;
+  --red-safe: #e03c3c;
+  --border-subtle: #262626;
+  background-color: var(--bg-color);
+  color: var(--text-main);
+}
+
+body.ui-minimal.darkroom-mode {
+  background-color: var(--bg-darkroom);
+}
+
+body.ui-minimal .label-minimal { display: inline; }
+body.ui-minimal .label-classic,
+body.ui-minimal .ui-emoji { display: none !important; }
+
+body.ui-minimal .can-icon,
+body.ui-minimal .brand p,
+body.ui-minimal footer,
+body.ui-minimal .scene-info-box,
+body.ui-minimal .editor-hint,
+body.ui-minimal .calc-note,
+body.ui-minimal .risk-hint,
+body.ui-minimal .hint-small,
+body.ui-minimal .darkroom-header p,
+body.ui-minimal .safelight-bulb,
+body.ui-minimal .tray-desc,
+body.ui-minimal .tray-step-num,
+body.ui-minimal .clothesline,
+body.ui-minimal .clothespin,
+body.ui-minimal .rubber-stamp,
+body.ui-minimal .verdict-advice,
+body.ui-minimal .card-title,
+body.ui-minimal .verdict-badge {
+  display: none !important;
+}
+
+body.ui-minimal .calc-time,
+body.ui-minimal .calc-v,
+body.ui-minimal .cook-time,
+body.ui-minimal .metric-val,
+body.ui-minimal .spec-chip,
+body.ui-minimal .caption-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Header minimalista */
+body.ui-minimal header {
+  padding: 0.65rem 1.25rem;
+  background: #0d0d0d;
+  border-bottom: 1px solid #222222;
+  gap: 0.75rem 1rem;
+}
+
+body.ui-minimal.darkroom-mode header {
+  background: #090202;
+  border-bottom-color: #2c1012;
+}
+
+body.ui-minimal .brand h1 {
+  font-family: var(--font-sans);
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: #f2f2f0;
+}
+
+body.ui-minimal .header-actions {
+  gap: 1rem;
+  margin-left: auto;
+}
+
+body.ui-minimal .step-nav {
+  background: transparent;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  gap: 0.25rem;
+}
+
+body.ui-minimal .step-btn {
+  border-radius: 0;
+  padding: 0.45rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #8a8a86;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+body.ui-minimal .step-btn:hover:not(:disabled) {
+  color: #f2f2f0;
+}
+
+body.ui-minimal .step-btn.active {
+  background: transparent;
+  color: #f2f2f0;
+  font-weight: 600;
+  border-bottom-color: #f2f2f0;
+  box-shadow: none;
+}
+
+body.ui-minimal .step-btn.darkroom-active {
+  background: transparent;
+  color: #ff6b6b;
+  border-bottom-color: #e03c3c;
+  box-shadow: none;
+}
+
+body.ui-minimal .ui-mode-btn {
+  background: #181818;
+  color: #e6e6e2;
+  border: 1px solid #2f2f2f;
+  border-radius: 6px;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+body.ui-minimal .ui-mode-btn:hover {
+  background: #222222;
+  border-color: #4a4a4a;
+}
+
+body.ui-minimal.darkroom-mode .ui-mode-btn {
+  background: #160708;
+  border-color: #3d1619;
+  color: #f0d8d8;
+}
+
+/* Main minimalista */
+body.ui-minimal main {
+  max-width: 1080px;
+  padding: 1.25rem;
+}
+
+/* Fase 1: La toma minimalista */
+body.ui-minimal .toma-layout {
+  grid-template-columns: 1fr 330px;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+body.ui-minimal .can-stage {
+  order: 1;
+  background: transparent;
+  border: none;
+  padding: 0;
+  box-shadow: none;
+  align-items: stretch;
+}
+
+body.ui-minimal .camera-tin {
+  max-width: none;
+  background: #050505;
+  border: 1px solid #282828;
+  border-radius: 6px;
+  padding: 0;
+  box-shadow: none;
+}
+
+body.ui-minimal .camera-tin::before,
+body.ui-minimal .camera-tin::after,
+body.ui-minimal .exposure-overlay {
+  display: none;
+}
+
+body.ui-minimal .tin-interior {
+  border-radius: 5px;
+  box-shadow: none;
+  background: #0a0a0a;
+}
+
+body.ui-minimal .shutter-cover {
+  background: #0a0a0a;
+}
+
+body.ui-minimal .gaffer-tape {
+  width: auto;
+  height: auto;
+  min-width: 150px;
+  padding: 0.65rem 1.25rem;
+  background: #141414;
+  border: 1px solid #3a3a3a;
+  border-radius: 999px;
+  box-shadow: none;
+  transform: none;
+  gap: 0.6rem;
+}
+
+body.ui-minimal .gaffer-tape:hover {
+  transform: none;
+  background: #1d1d1d;
+  border-color: #555555;
+  box-shadow: none;
+}
+
+body.ui-minimal .tape-label {
+  color: #e6e6e2;
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  text-shadow: none;
+  font-weight: 600;
+}
+
+body.ui-minimal .pinhole-indicator {
+  position: static;
+  transform: none;
+  width: 6px;
+  height: 6px;
+  background: #d9483b;
+  box-shadow: none;
+  animation: none;
+}
+
+body.ui-minimal .shutter-action-bar {
+  margin-top: 0.85rem;
+  max-width: none;
+  gap: 0.6rem;
+}
+
+body.ui-minimal .shutter-trigger-btn {
+  background: #f2f2f0;
+  color: #0d0d0d;
+  border: 1px solid #f2f2f0;
+  border-radius: 6px;
+  padding: 0.85rem 1.2rem;
+  font-family: var(--font-sans);
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  box-shadow: none;
+  transform: none;
+}
+
+body.ui-minimal .shutter-trigger-btn:hover {
+  filter: none;
+  background: #e2e2de;
+  transform: none;
+}
+
+body.ui-minimal .shutter-trigger-btn.active {
+  background: #c9342b;
+  color: #ffffff;
+  border-color: #c9342b;
+  box-shadow: none;
+  animation: none;
+}
+
+body.ui-minimal .shutter-trigger-btn.active:hover {
+  background: #b52d25;
+}
+
+body.ui-minimal .flip-camera-btn {
+  background: #141414;
+  color: #d8d8d4;
+  border: 1px solid #2b2b2b;
+  border-radius: 6px;
+  padding: 0.85rem 1rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+body.ui-minimal .flip-camera-btn:hover:not(:disabled) {
+  background: #1e1e1e;
+  filter: none;
+}
+
+/* Panel lateral minimalista ordenado por prioridad funcional */
+body.ui-minimal .controls-card {
+  order: 2;
+  background: #141414;
+  border: 1px solid #242424;
+  border-radius: 8px;
+  padding: 1rem;
+  gap: 0.85rem;
+  box-shadow: none;
+}
+
+body.ui-minimal .exposure-calc {
+  order: 1;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #242424;
+  border-radius: 0;
+  padding: 0 0 0.85rem 0;
+  gap: 0.45rem;
+}
+
+body.ui-minimal .calc-title {
+  font-size: 0.68rem;
+  color: #8a8a86;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+body.ui-minimal .calc-time {
+  font-size: 2rem;
+  color: #f2f2f0;
+  letter-spacing: -0.02em;
+}
+
+body.ui-minimal .calc-sub {
+  font-size: 0.72rem;
+  color: #8a8a86;
+}
+
+body.ui-minimal .calc-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem 0.75rem;
+  margin-top: 0.25rem;
+}
+
+body.ui-minimal .calc-row {
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.7rem;
+}
+
+body.ui-minimal .calc-k {
+  color: #777773;
+  font-size: 0.66rem;
+}
+
+body.ui-minimal .calc-v {
+  color: #e6e6e2;
+  text-align: left;
+  font-size: 0.72rem;
+}
+
+body.ui-minimal .cook-meter {
+  order: 2;
+  background: #101010;
+  border: 1px solid #262626;
+  border-radius: 6px;
+  padding: 0.75rem;
+}
+
+body.ui-minimal .cook-header {
+  align-items: center;
+  margin-bottom: 0.45rem;
+  gap: 0.5rem;
+}
+
+body.ui-minimal .cook-status {
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  color: #b4b4af;
+}
+
+body.ui-minimal .cook-time {
+  font-size: 1.35rem;
+  color: #f2f2f0;
+}
+
+body.ui-minimal .cook-bar-container {
+  height: 6px;
+  border-radius: 3px;
+  background: #242424;
+}
+
+body.ui-minimal .cook-bar {
+  background: #e6e6e2;
+}
+
+body.ui-minimal .target-window-marker {
+  background: rgba(255, 255, 255, 0.14);
+  border-left: 1px solid #6fa36b;
+  border-right: 1px solid #d9483b;
+}
+
+body.ui-minimal .to-darkroom-btn {
+  order: 3;
+  width: 100%;
+  justify-content: center;
+  background: #1f1f1f;
+  color: #f2f2f0;
+  border: 1px solid #3a3a3a;
+  border-radius: 6px;
+  padding: 0.72rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+body.ui-minimal .to-darkroom-btn:hover:not(:disabled) {
+  background: #f2f2f0;
+  color: #0d0d0d;
+  border-color: #f2f2f0;
+}
+
+body.ui-minimal .to-darkroom-btn:disabled {
+  background: #141414;
+  border-color: #242424;
+  color: #5d5d59;
+  opacity: 1;
+}
+
+body.ui-minimal .image-error {
+  order: 4;
+  margin-top: 0;
+  border-radius: 6px;
+  font-size: 0.75rem;
+}
+
+body.ui-minimal .field-scene { order: 5; }
+body.ui-minimal .meter-calibration {
+  order: 6;
+  background: #101010;
+  border: 1px solid #262626;
+  border-radius: 6px;
+  padding: 0.65rem 0.75rem;
+}
+body.ui-minimal .field-camera { order: 7; }
+body.ui-minimal .editor-camera { order: 8; }
+body.ui-minimal .field-paper { order: 9; }
+body.ui-minimal .editor-paper { order: 10; }
+
+body.ui-minimal .field-group {
+  gap: 0.35rem;
+}
+
+body.ui-minimal .field-group label {
+  font-size: 0.7rem;
+  color: #8a8a86;
+  letter-spacing: 0.06em;
+}
+
+body.ui-minimal .custom-select,
+body.ui-minimal .text-input {
+  background: #0d0d0d;
+  color: #f2f2f0;
+  border: 1px solid #2c2c2c;
+  border-radius: 6px;
+  padding: 0.5rem 0.65rem;
+  font-size: 0.82rem;
+}
+
+body.ui-minimal .custom-select:focus,
+body.ui-minimal .text-input:focus {
+  border-color: #6b6b67;
+}
+
+body.ui-minimal .link-btn {
+  color: #b4b4af;
+  font-size: 0.7rem;
+  text-decoration: none;
+  border-bottom: 1px solid #3c3c3a;
+  padding: 0;
+}
+
+body.ui-minimal .link-btn:hover {
+  color: #f2f2f0;
+  border-bottom-color: #f2f2f0;
+}
+
+body.ui-minimal .camera-specs {
+  gap: 0.25rem 0.6rem;
+  margin-top: 0.1rem;
+}
+
+body.ui-minimal .spec-chip {
+  background: transparent;
+  border: none;
+  padding: 0;
+  border-radius: 0;
+  color: #8a8a86;
+  font-size: 0.68rem;
+}
+
+body.ui-minimal .spec-chip-strong {
+  background: transparent;
+  color: #f2f2f0;
+  font-weight: 600;
+}
+
+body.ui-minimal .meter-calibration .spec-chip {
+  color: #f2f2f0;
+}
+
+body.ui-minimal .ev-range {
+  accent-color: #f2f2f0;
+}
+
+body.ui-minimal .editor-panel {
+  background: #101010;
+  border: 1px solid #262626;
+  border-radius: 6px;
+  padding: 0.75rem;
+  gap: 0.55rem;
+}
+
+body.ui-minimal .editor-title {
+  color: #e6e6e2;
+  font-size: 0.7rem;
+}
+
+body.ui-minimal .mini-btn {
+  background: #1a1a1a;
+  border: 1px solid #303030;
+  color: #e6e6e2;
+  border-radius: 5px;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.72rem;
+}
+
+body.ui-minimal .mini-btn.primary {
+  background: #f2f2f0;
+  border-color: #f2f2f0;
+  color: #0d0d0d;
+}
+
+body.ui-minimal .mini-btn.danger {
+  background: transparent;
+  border-color: #5c2525;
+  color: #f08a8a;
+}
+
+/* Fase 2: Laboratorio minimalista */
+body.ui-minimal .darkroom-container {
+  max-width: 820px;
+  margin: 0 auto;
+  gap: 1rem;
+  align-items: stretch;
+}
+
+body.ui-minimal .darkroom-header {
+  max-width: none;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+body.ui-minimal .darkroom-header h2 {
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: #e0a3a3;
+}
+
+body.ui-minimal .chemical-monitor {
+  order: 1;
+  max-width: none;
+  background: #120506;
+  border: 1px solid #331012;
+  border-radius: 6px;
+  padding: 0.65rem 1rem;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+body.ui-minimal .chem-metric {
+  align-items: flex-start;
+  gap: 0.15rem;
+}
+
+body.ui-minimal .metric-label {
+  font-size: 0.64rem;
+  color: #915c5f;
+}
+
+body.ui-minimal .metric-val {
+  font-size: 0.95rem;
+  color: #f0baba;
+}
+
+body.ui-minimal .status-pill {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-size: 0.85rem;
+}
+
+body.ui-minimal .basin-station {
+  order: 2;
+  max-width: none;
+  background: #120506;
+  border: 1px solid #3a1417;
+  border-radius: 6px;
+  padding: 0.85rem;
+  box-shadow: none;
+}
+
+body.ui-minimal .basin-paper-frame {
+  box-shadow: none;
+  border-radius: 3px;
+}
+
+body.ui-minimal .basin-controls {
+  margin-top: 0.75rem;
+  gap: 0.65rem;
+}
+
+body.ui-minimal .agitate-btn {
+  background: #1e0a0c;
+  border: 1px solid #4d191d;
+  color: #f0baba;
+  border-radius: 6px;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+body.ui-minimal .agitate-btn:hover:not(:disabled) {
+  background: #331013;
+}
+
+body.ui-minimal .paper-tone-selector label {
+  font-size: 0.74rem;
+  color: #9e6b6d;
+}
+
+body.ui-minimal .paper-tone-selector .custom-select {
+  background: #0d0304;
+  border-color: #3a1417;
+  color: #f2e2e2;
+}
+
+body.ui-minimal .basin-controls .to-darkroom-btn {
+  order: unset;
+  width: auto;
+  padding: 0.5rem 1rem;
+  font-size: 0.8rem;
+  border-radius: 6px;
+  box-shadow: none !important;
+}
+
+body.ui-minimal .trays-wrapper {
+  order: 3;
+  max-width: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.65rem;
+}
+
+body.ui-minimal .chemical-tray {
+  min-width: 0;
+  background: #120506;
+  border: 1px solid #2e1012;
+  border-radius: 6px;
+  padding: 0;
+  gap: 0;
+  box-shadow: none;
+}
+
+body.ui-minimal .chemical-tray.active-step {
+  border-color: #7d242b;
+  box-shadow: none;
+}
+
+body.ui-minimal .chemical-tray.completed {
+  opacity: 0.65;
+  border-color: #2e1819;
+}
+
+body.ui-minimal .tray-title {
+  display: none;
+}
+
+body.ui-minimal .tray-action-btn {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  padding: 0.8rem 0.6rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #f0baba;
+  box-shadow: none;
+  animation: none;
+}
+
+body.ui-minimal .tray-action-btn:hover:not(:disabled) {
+  background: #2b0e11;
+  color: #fff;
+}
+
+body.ui-minimal .stop-critical-btn:not(:disabled) {
+  background: #b8252f;
+  color: #fff;
+  box-shadow: none;
+  animation: none;
+}
+
+/* Fase 3: Copia / Tendedero minimalista */
+body.ui-minimal .drying-line-wrapper {
+  max-width: 720px;
+  margin: 0 auto;
+  gap: 1.25rem;
+}
+
+body.ui-minimal .hanging-photo-card {
+  max-width: none;
+  padding: 16px 16px 22px 16px;
+  border-radius: 2px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  animation: none;
+}
+
+body.ui-minimal .hanging-photo-image {
+  box-shadow: none;
+}
+
+body.ui-minimal .photo-caption {
+  margin-top: 0.9rem;
+  align-items: baseline;
+}
+
+body.ui-minimal .caption-title {
+  font-family: var(--font-sans);
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+
+body.ui-minimal .caption-meta {
+  font-size: 0.72rem;
+  margin-top: 0.2rem;
+}
+
+body.ui-minimal .verdict-card {
+  max-width: none;
+  background: #141414;
+  border: 1px solid #242424;
+  border-radius: 8px;
+  padding: 1rem 1.15rem;
+  gap: 0.75rem;
+  box-shadow: none;
+}
+
+body.ui-minimal .verdict-header h3 {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  font-weight: 600;
+  color: #f2f2f0;
+}
+
+body.ui-minimal .verdict-grid {
+  border-top-color: #242424;
+  border-bottom: none;
+  padding: 0.75rem 0 0 0;
+  gap: 0.85rem;
+}
+
+body.ui-minimal .v-label {
+  font-size: 0.66rem;
+  color: #8a8a86;
+}
+
+body.ui-minimal .v-text {
+  font-size: 0.8rem;
+}
+
+body.ui-minimal .gallery-actions {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 0.65rem;
+}
+
+body.ui-minimal .action-btn-primary {
+  background: #f2f2f0;
+  color: #0d0d0d;
+  border-radius: 6px;
+  padding: 0.72rem 1.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  box-shadow: none;
+  transform: none;
+}
+
+body.ui-minimal .action-btn-primary:hover {
+  background: #e2e2de;
+  filter: none;
+  transform: none;
+}
+
+body.ui-minimal .action-btn-secondary {
+  background: transparent;
+  color: #e6e6e2;
+  border: 1px solid #333333;
+  border-radius: 6px;
+  padding: 0.72rem 1.25rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+body.ui-minimal .action-btn-secondary:hover {
+  background: #1a1a1a;
+}
+
+/* Responsive minimalista */
+@media (max-width: 920px) {
+  body.ui-minimal .toma-layout {
+    grid-template-columns: 1fr;
+  }
+  body.ui-minimal .can-stage { order: 1; }
+  body.ui-minimal .controls-card { order: 2; }
+}
+
+@media (max-width: 700px) {
+  body.ui-minimal header {
+    padding: 0.65rem 0.9rem;
+    gap: 0.5rem;
+  }
+  body.ui-minimal .header-actions {
+    width: 100%;
+    margin-left: 0;
+    gap: 0.5rem;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  body.ui-minimal .step-nav {
+    width: 100%;
+    justify-content: space-between;
+  }
+  body.ui-minimal .step-btn {
+    flex: 1;
+    justify-content: center;
+    padding: 0.4rem 0.35rem;
+    font-size: 0.74rem;
+  }
+  body.ui-minimal .ui-mode-btn {
+    align-self: flex-end;
+    font-size: 0.72rem;
+    padding: 0.32rem 0.65rem;
+  }
+  body.ui-minimal main {
+    padding: 0.85rem;
+  }
+  body.ui-minimal .chemical-monitor {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+  }
+  body.ui-minimal .trays-wrapper {
+    grid-template-columns: 1fr;
+  }
+  body.ui-minimal .basin-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  body.ui-minimal .basin-controls .to-darkroom-btn,
+  body.ui-minimal .paper-tone-selector {
+    width: 100%;
+    justify-content: space-between;
+  }
+  body.ui-minimal .gallery-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  body.ui-minimal .action-btn-primary,
+  body.ui-minimal .action-btn-secondary {
+    justify-content: center;
+  }
 }

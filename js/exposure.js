@@ -144,9 +144,10 @@
   function formatSeconds(s) {
     if (!isFinite(s) || s === null) return '—';
     if (s < 1) return `${s.toFixed(2)} s`;
-    if (s < 60) return `${s.toFixed(1)} s`;
-    const m = Math.floor(s / 60);
-    const rem = Math.round(s % 60);
+    if (s < 59.95) return `${s.toFixed(1)} s`;
+    const totalSec = Math.round(s);
+    const m = Math.floor(totalSec / 60);
+    const rem = totalSec % 60;
     if (m < 60) return `${m} min ${rem} s`;
     const h = Math.floor(m / 60);
     const mm = m % 60;

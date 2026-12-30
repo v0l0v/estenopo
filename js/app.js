@@ -96,6 +96,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnDownload = document.getElementById('btnDownload');
   const btnNewShot = document.getElementById('btnNewShot');
   const imageError = document.getElementById('imageError');
+  const btnToggleUI = document.getElementById('btnToggleUI');
+  const uiModeLabel = document.getElementById('uiModeLabel');
+  const pinholeIndicator = document.querySelector('.pinhole-indicator');
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
 
   // --- Engines ---
   const pinholeEngine = new PinholeEngine(800, 500);
@@ -126,6 +130,9 @@ document.addEventListener('DOMContentLoaded', () => {
   let photoLoadToken = 0;
   let currentCameraId = null;
   let currentPaperId = null;
+  let uiMode = 'classic';
+  let webcamInitToken = 0;
+  let positivarTimeout = null;
 
   // --- Utils ---
   function audio() { return window.fotolataAudio; }
@@ -133,6 +140,57 @@ document.addEventListener('DOMContentLoaded', () => {
     const a = audio();
     const fn = a && a[fnName];
     if (typeof fn === 'function') try { return fn.apply(a, args); } catch (_) {}
+  }
+
+  function persistSettings() {
+    Store.saveSettings({
+      ...Store.loadSettings(),
+      cameraId: currentCameraId,
+      paperId: currentPaperId,
+      facingMode: webcamFacingMode,
+      evCompensation,
+      uiMode
+    });
+  }
+
+  function isMinimalUI() {
+    return uiMode === 'minimal';
+  }
+
+  function updateShutterButtonUI() {
+    if (pinholeEngine.isExposing) {
+      shutterText.textContent = isMinimalUI()
+        ? 'Cerrar obturador'
+        : 'TAPAR ESTENOPO (CERRAR COCCIÓN)';
+    } else {
+      shutterText.textContent = isMinimalUI()
+        ? 'Abrir obturador'
+        : 'DESTAPAR ESTENOPO (COMENZAR COCCIÓN)';
+    }
+  }
+
+  function applyUiMode(mode) {
+    uiMode = mode === 'minimal' ? 'minimal' : 'classic';
+    const minimal = isMinimalUI();
+    document.body.classList.toggle('ui-minimal', minimal);
+    if (btnToggleUI) {
+      btnToggleUI.setAttribute('aria-pressed', minimal ? 'true' : 'false');
+      btnToggleUI.title = minimal ? 'Cambiar a interfaz clásica' : 'Cambiar a interfaz minimalista';
+    }
+    if (uiModeLabel) {
+      uiModeLabel.textContent = minimal ? 'Vista clásica' : 'Vista minimalista';
+    }
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute('content', minimal ? '#0d0d0d' : '#1a1816');
+    }
+    updateShutterButtonUI();
+  }
+
+  function updateNavState() {
+    const canDarkroom = elapsedExposure > 0 && !pinholeEngine.isExposing;
+    const canTendedero = Boolean(finalPositiveData) && !pinholeEngine.isExposing;
+    if (navDarkroom) navDarkroom.disabled = !canDarkroom;
+    if (navTendedero) navTendedero.disabled = !canTendedero;
   }
 
   function showImageError(msg) {
@@ -147,6 +205,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (paperSelect) paperSelect.disabled = locked;
     if (btnManageCameras) btnManageCameras.disabled = locked;
     if (btnManagePapers) btnManagePapers.disabled = locked;
+    if (evComp) evComp.disabled = locked;
+    if (btnFlipCamera) btnFlipCamera.disabled = locked;
+    [btnSaveCamera, btnNewCamera, btnDeleteCamera, btnSavePaper, btnNewPaper, btnDeletePaper].forEach(btn => {
+      if (btn) btn.disabled = locked;
+    });
     // El obturador/cinta deben seguir disponibles para poder cerrar la exposición.
     btnShutter.disabled = false;
     gafferTape.style.pointerEvents = 'auto';
@@ -205,6 +268,9 @@ document.addEventListener('DOMContentLoaded', () => {
     pinholeEngine.setCanType(cam.format || 'cilindrica');
     // keep canSelect-like visual: update tape label hint
     gafferTape.title = `Estenopo Ø ${Number(cam.pinholeMm).toFixed(2)} mm · f/${N ? N.toFixed(0) : '—'} · clic para abrir/cerrar`;
+    if (pinholeIndicator) {
+      pinholeIndicator.title = `Estenopo Ø ${Number(cam.pinholeMm).toFixed(2)} mm`;
+    }
     // sync editor fields when editor is closed (avoid overwriting user input)
     if (cameraEditor.hasAttribute('hidden')) {
       camName.value = cam.name;
@@ -289,7 +355,9 @@ document.addEventListener('DOMContentLoaded', () => {
       sceneHint.textContent = isFinite(corrected)
         ? `f/${r.fNumber ? r.fNumber.toFixed(0) : '—'} + papel ISO ${paper.iso} → ${Store.formatSeconds(corrected)}${wasCapped ? ` (simulador: ${target.toFixed(1)} s ±${tolerance.toFixed(1)} s)` : ` (±${tolerance.toFixed(1)} s)`}.`
         : 'Midiendo luz… la exposición se calculará con tu cámara y papel.';
-      sceneLore.textContent = 'Luz medida con la cámara del dispositivo y ajustada a tu cámara estenopeica y papel. Posa inmóvil o muévete para crear estelas fantasma.';
+      sceneLore.textContent = currentSceneKey === 'camara_estenopica'
+        ? 'Usa la cámara del dispositivo como fotómetro para calcular la exposición real según tu cámara estenopeica y papel seleccionados.'
+        : 'Luz medida con la cámara del dispositivo y ajustada a tu cámara estenopeica y papel. Posa inmóvil o muévete para crear estelas fantasma.';
     }
 
     // Set simulator target
@@ -422,6 +490,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function initWebcam() {
     stopWebcam();
+    const token = ++webcamInitToken;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showImageError('Tu navegador no soporta cámara (getUserMedia). Puedes usar el cálculo manual con la EV estimada.');
       // Sin cámara: mantener modo webcam/cálculo con EV de respaldo.
@@ -445,9 +514,15 @@ document.addEventListener('DOMContentLoaded', () => {
         },
         audio: false
       };
-      webcamStream = await navigator.mediaDevices.getUserMedia(constraints);
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      if (token !== webcamInitToken) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      webcamStream = stream;
       webcamVideo.srcObject = webcamStream;
       await webcamVideo.play().catch(() => {});
+      if (token !== webcamInitToken) return;
       // Mirror only for front camera
       webcamVideo.style.transform = webcamFacingMode === 'user' ? 'scaleX(-1)' : 'none';
       referencePhoto.style.transform = '';
@@ -456,17 +531,25 @@ document.addEventListener('DOMContentLoaded', () => {
       updateFlipButtonLabel();
       updateFlipVisibility();
     } catch (err) {
+      if (token !== webcamInitToken) return;
       // Fallback: try without facingMode constraint
       try {
-        webcamStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        if (token !== webcamInitToken) {
+          stream.getTracks().forEach(t => t.stop());
+          return;
+        }
+        webcamStream = stream;
         webcamVideo.srcObject = webcamStream;
         await webcamVideo.play().catch(() => {});
+        if (token !== webcamInitToken) return;
         webcamVideo.style.transform = 'scaleX(-1)';
         showImageError('No se pudo seleccionar la cámara solicitada; se usó la cámara disponible.');
         startWebcamLightMeter();
         updateFlipButtonLabel();
         updateFlipVisibility();
       } catch (err2) {
+        if (token !== webcamInitToken) return;
         showImageError('No se pudo acceder a la cámara. Se usará una EV de respaldo; ajusta la exposición según tu luz real.');
         isWebcam = true;
         referencePhoto.style.display = 'none';
@@ -504,12 +587,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!isWebcam) return;
     webcamFacingMode = webcamFacingMode === 'user' ? 'environment' : 'user';
     updateFlipButtonLabel();
-    Store.saveSettings({ ...Store.loadSettings(), cameraId: currentCameraId, paperId: currentPaperId, facingMode: webcamFacingMode });
+    persistSettings();
     // Re-init webcam with new facing mode
     await initWebcam();
   }
 
   function stopWebcam() {
+    webcamInitToken++;
     stopWebcamLightMeter();
     if (webcamStream) {
       webcamStream.getTracks().forEach(t => t.stop());
@@ -545,8 +629,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   navToma.addEventListener('click', () => setActiveStep('toma'));
-  navDarkroom.addEventListener('click', () => { if (elapsedExposure > 0 && !pinholeEngine.isExposing) setActiveStep('darkroom'); });
-  navTendedero.addEventListener('click', () => { if (finalPositiveData) setActiveStep('tendedero'); });
+  navDarkroom.addEventListener('click', () => {
+    if (elapsedExposure > 0 && !pinholeEngine.isExposing) enterDarkroom();
+  });
+  navTendedero.addEventListener('click', () => {
+    if (finalPositiveData && !pinholeEngine.isExposing) setActiveStep('tendedero');
+  });
 
   // --- Exposure ---
   function updateExposureUI() {
@@ -603,25 +691,32 @@ document.addEventListener('DOMContentLoaded', () => {
   function toggleShutter() {
     safePlay('init'); safePlay('resume');
     if (!pinholeEngine.isExposing) {
-      // Abrir
+      // Abrir: limpiar cualquier revelado/positivo previo antes de una nueva toma
+      if (positivarTimeout) { clearTimeout(positivarTimeout); positivarTimeout = null; }
       stopWebcamLightMeter(); // congelar objetivo de luz durante la exposición
+      developedNegativeData = null;
+      finalPositiveData = null;
+      darkroom.reset();
+      resetDarkroomUI();
       elapsedExposure = 0;
       pinholeEngine.startExposure();
       shutterCover.classList.add('open');
       btnShutter.classList.add('active');
       btnShutter.setAttribute('aria-pressed', 'true');
       shutterIcon.textContent = '🔒';
-      shutterText.textContent = 'TAPAR ESTENOPO (CERRAR COCCIÓN)';
+      updateShutterButtonUI();
       if (exposureLive) exposureLive.textContent = 'Exposición en curso';
       setControlsLocked(true);
       btnGoToDarkroom.disabled = true;
+      updateNavState();
+      updateExposureUI();
       safePlay('playTapePeel');
 
       startAccumulationLoop();
 
       let lastTick = 0;
       exposureInterval = setInterval(() => {
-        elapsedExposure += 0.1;
+        elapsedExposure = (performance.now() - pinholeEngine.exposureStartTime) / 1000;
         updateExposureUI();
         // tick sonoro cada segundo
         const whole = Math.floor(elapsedExposure);
@@ -635,16 +730,18 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       // Cerrar
       stopExposureTimers();
-      pinholeEngine.stopExposure();
+      elapsedExposure = pinholeEngine.stopExposure();
+      updateExposureUI();
       shutterCover.classList.remove('open');
       btnShutter.classList.remove('active');
       btnShutter.setAttribute('aria-pressed', 'false');
       shutterIcon.textContent = '🔓';
-      shutterText.textContent = 'DESTAPAR ESTENOPO (COMENZAR COCCIÓN)';
+      updateShutterButtonUI();
       if (exposureLive) exposureLive.textContent = `Exposición finalizada: ${elapsedExposure.toFixed(1)} segundos`;
       setControlsLocked(false);
       safePlay('playTapeStick');
       btnGoToDarkroom.disabled = elapsedExposure <= 0;
+      updateNavState();
       if (isWebcam) startWebcamLightMeter(); // reanudar medición para una nueva toma
     }
   }
@@ -652,37 +749,48 @@ document.addEventListener('DOMContentLoaded', () => {
   btnShutter.addEventListener('click', toggleShutter);
   gafferTape.addEventListener('click', toggleShutter);
   gafferTape.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleShutter(); }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleShutter();
+    }
   });
 
   // Teclado: Espacio alterna obturador cuando la vista de toma está activa
   document.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space') return;
-    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (e.defaultPrevented || e.code !== 'Space') return;
+    const active = document.activeElement;
+    const tag = (active && active.tagName) || '';
     if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(tag)) return;
+    if (active && active.getAttribute && active.getAttribute('role') === 'button') return;
     if (!viewToma.classList.contains('active')) return;
     e.preventDefault();
     toggleShutter();
   });
 
   // --- Ir al laboratorio ---
-  btnGoToDarkroom.addEventListener('click', () => {
+  function enterDarkroom() {
     if (pinholeEngine.isExposing) toggleShutter();
     if (elapsedExposure <= 0) return;
 
-    // Para modo foto (sin acumulación), la fuente es la imagen.
-    // Para webcam, usamos la acumulación real capturada.
-    const sourceEl = isWebcam ? webcamVideo : referencePhoto;
-    if (!isWebcam && !pinholeEngine._sourceReady(referencePhoto)) {
-      showImageError('La imagen aún no ha cargado. Espera un momento e inténtalo de nuevo.');
-      return;
+    if (!developedNegativeData) {
+      // Para modo foto (sin acumulación), la fuente es la imagen.
+      // Para webcam, usamos la acumulación real capturada.
+      const sourceEl = isWebcam ? webcamVideo : referencePhoto;
+      if (!isWebcam && !pinholeEngine._sourceReady(referencePhoto)) {
+        showImageError('La imagen aún no ha cargado. Espera un momento e inténtalo de nuevo.');
+        return;
+      }
+      developedNegativeData = pinholeEngine.generateNegativeFromSource(sourceEl);
+      darkroom.loadNegative(developedNegativeData);
+      resetDarkroomUI();
     }
 
-    developedNegativeData = pinholeEngine.generateNegativeFromSource(sourceEl);
-    darkroom.loadNegative(developedNegativeData);
-    resetDarkroomUI();
     setActiveStep('darkroom');
-  });
+    updateNavState();
+  }
+
+  btnGoToDarkroom.addEventListener('click', enterDarkroom);
 
   // --- Darkroom UI ---
   function resetDarkroomUI() {
@@ -695,6 +803,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnStartDev.disabled = false;
     btnStartStop.disabled = true;
     btnStartFix.disabled = true;
+    btnAgitate.disabled = true;
     btnPositivar.disabled = true;
     btnPositivar.style.background = '';
     btnPositivar.style.color = '';
@@ -702,6 +811,10 @@ document.addEventListener('DOMContentLoaded', () => {
     trayStop.className = 'chemical-tray';
     trayFix.className = 'chemical-tray';
   }
+
+  darkroom.onStateChange = (stage) => {
+    if (btnAgitate) btnAgitate.disabled = stage !== 'developing';
+  };
 
   darkroom.onTick = (devSec, effSec, fogAmount) => {
     devTimerText.textContent = `${effSec.toFixed(1)}s`;
@@ -727,18 +840,27 @@ document.addEventListener('DOMContentLoaded', () => {
     if (darkroom.stage !== 'ready') return;
     btnStartDev.disabled = true;
     btnStartStop.disabled = false;
+    btnAgitate.disabled = false;
     trayDev.classList.add('active-step');
     trayStop.classList.add('active-step');
     darkroom.startDeveloping();
   });
 
-  btnAgitate.addEventListener('click', () => darkroom.agitate());
+  btnAgitate.addEventListener('click', () => {
+    if (darkroom.stage === 'developing') darkroom.agitate();
+  });
   paperFrame.addEventListener('click', () => { if (darkroom.stage === 'developing') darkroom.agitate(); });
-  paperFrame.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); darkroom.agitate(); } });
+  paperFrame.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (darkroom.stage === 'developing') darkroom.agitate();
+    }
+  });
 
   btnStartStop.addEventListener('click', () => {
     if (darkroom.stage !== 'developing') return;
     btnStartStop.disabled = true;
+    btnAgitate.disabled = true;
     darkroom.applyStopBath(() => {
       trayDev.className = 'chemical-tray completed';
       trayStop.className = 'chemical-tray completed';
@@ -760,7 +882,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!(darkroom.stage === 'fixed' || darkroom.stage === 'positive')) return;
     darkroom.createPositive(pinholeEngine, toneSelect.value);
     finalPositiveData = darkroom.currentData;
-    setTimeout(() => setActiveStep('tendedero'), 500);
+    updateNavState();
+    if (positivarTimeout) clearTimeout(positivarTimeout);
+    positivarTimeout = setTimeout(() => {
+      positivarTimeout = null;
+      setActiveStep('tendedero');
+    }, 500);
   });
 
   toneSelect.addEventListener('change', () => {
@@ -806,7 +933,7 @@ document.addEventListener('DOMContentLoaded', () => {
       verdictExposureText.textContent = `🎯 Luz clavada: ${actual.toFixed(1)}s (${diffPct >= 0 ? '+' : ''}${diffPct}% vs ${ideal.toFixed(1)}s objetivo). Rango tonal completo.`;
       verdictExposureText.style.color = '#7fb069';
     } else if (expStatus === 'under') {
-      verdictExposureText.textContent = `⏳ Subexpuesta: ${actual.toFixed(1)}s (${diffPct}% vs ${ideal}s). Faltó tiempo al sol.`;
+      verdictExposureText.textContent = `⏳ Subexpuesta: ${actual.toFixed(1)}s (${diffPct}% vs ${ideal.toFixed(1)}s). Faltó tiempo al sol.`;
       verdictExposureText.style.color = '#e9c46a';
     } else if (expStatus === 'severe_under') {
       verdictExposureText.textContent = `❄️ Cruda (subexposición severa): ${actual.toFixed(1)}s. La luz apenas rozó la emulsión.`;
@@ -894,24 +1021,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
     ctx.fillStyle = '#222';
     ctx.font = 'bold 22px "Playfair Display", Georgia, serif';
-    ctx.fillText(cardCityTitle.textContent, photoX, photoY + photoH + 46);
+    ctx.fillText(cardCityTitle.textContent, photoX, photoY + photoH + 46, 600);
 
     ctx.fillStyle = '#666';
     ctx.font = '14px "JetBrains Mono", monospace';
     const dateStr = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' });
-    ctx.fillText(`${cardMetaInfo.textContent} · ${dateStr}`, photoX, photoY + photoH + 72);
+    ctx.fillText(`${cardMetaInfo.textContent} · ${dateStr}`, photoX, photoY + photoH + 72, 600);
 
+    const stampLabel = cardStamp.textContent || 'ESTENOPO';
     ctx.save();
-    ctx.translate(exportCanvas.width - 240, photoY + photoH + 25);
-    ctx.rotate(-0.09);
+    ctx.font = 'bold 11px "JetBrains Mono", monospace';
+    const stampWidth = Math.max(150, Math.ceil(ctx.measureText(stampLabel).width) + 32);
+    ctx.translate(photoX + photoW - stampWidth - 8, photoY + photoH + 28);
+    ctx.rotate(-0.07);
     ctx.strokeStyle = cardStamp.style.borderColor || '#9c2e2e';
     ctx.lineWidth = 2;
-    ctx.strokeRect(0, 0, 160, 42);
+    ctx.strokeRect(0, 0, stampWidth, 38);
     ctx.fillStyle = cardStamp.style.color || '#9c2e2e';
-    ctx.font = 'bold 12px "JetBrains Mono", monospace';
-    ctx.fillText('ESTENOPO', 18, 20);
-    ctx.font = '10px "JetBrains Mono", monospace';
-    ctx.fillText(cardStamp.textContent, 18, 34);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(stampLabel, stampWidth / 2, 19);
     ctx.restore();
 
     const link = document.createElement('a');
@@ -922,12 +1051,15 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // --- Reset completo ---
-  function resetSession() {
+  function resetSession(nextSceneKey = currentSceneKey) {
     stopExposureTimers();
+    if (positivarTimeout) { clearTimeout(positivarTimeout); positivarTimeout = null; }
     if (pinholeEngine.isExposing) pinholeEngine.stopExposure();
     pinholeEngine.reset();
     darkroom.reset();
 
+    currentSceneKey = nextSceneKey;
+    if (sceneSelect) sceneSelect.value = currentSceneKey;
     elapsedExposure = 0;
     developedNegativeData = null;
     finalPositiveData = null;
@@ -942,37 +1074,35 @@ document.addEventListener('DOMContentLoaded', () => {
     btnShutter.classList.remove('active');
     btnShutter.setAttribute('aria-pressed', 'false');
     shutterIcon.textContent = '🔓';
-    shutterText.textContent = 'DESTAPAR ESTENOPO (COMENZAR COCCIÓN)';
+    updateShutterButtonUI();
     btnGoToDarkroom.disabled = true;
     if (exposureLive) exposureLive.textContent = 'Listo para exponer';
     setControlsLocked(false);
+    updateNavState();
 
     resetDarkroomUI();
     darkroom.clearCanvas();
     finalPrintCanvas.getContext('2d').clearRect(0, 0, finalPrintCanvas.width, finalPrintCanvas.height);
 
-    // mantener escena actual pero refrescar metadatos
+    // refrescar metadatos de escena una sola vez
     updateSceneInfo(currentSceneKey);
     setActiveStep('toma');
   }
 
-  btnNewShot.addEventListener('click', resetSession);
+  btnNewShot.addEventListener('click', () => resetSession(currentSceneKey));
 
   // --- Controles de escena ---
   sceneSelect.addEventListener('change', (e) => {
     if (pinholeEngine.isExposing) { e.target.value = currentSceneKey; return; }
     // cambiar escena implica nueva sesión limpia
-    const next = e.target.value;
-    resetSession();
-    sceneSelect.value = next;
-    updateSceneInfo(next);
+    resetSession(e.target.value);
   });
 
   // --- Cámara / papel ---
   cameraSelect.addEventListener('change', (e) => {
     if (pinholeEngine.isExposing) { e.target.value = currentCameraId; return; }
     currentCameraId = e.target.value;
-    Store.saveSettings({ ...Store.loadSettings(), cameraId: currentCameraId, paperId: currentPaperId, facingMode: webcamFacingMode });
+    persistSettings();
     refreshCameraUI();
     syncCameraEditorFields();
     recalcExposure();
@@ -983,7 +1113,7 @@ document.addEventListener('DOMContentLoaded', () => {
   paperSelect.addEventListener('change', (e) => {
     if (pinholeEngine.isExposing) { e.target.value = currentPaperId; return; }
     currentPaperId = e.target.value;
-    Store.saveSettings({ ...Store.loadSettings(), cameraId: currentCameraId, paperId: currentPaperId, facingMode: webcamFacingMode });
+    persistSettings();
     refreshPaperUI();
     syncPaperEditorFields();
     recalcExposure();
@@ -1045,7 +1175,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshCameraUI();
     syncCameraEditorFields();
     recalcExposure();
-    Store.saveSettings({ ...Store.loadSettings(), cameraId: currentCameraId, paperId: currentPaperId, facingMode: webcamFacingMode });
+    persistSettings();
   });
 
   btnNewCamera.addEventListener('click', () => {
@@ -1061,6 +1191,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshCameraUI();
     syncCameraEditorFields();
     recalcExposure();
+    persistSettings();
   });
 
   btnDeleteCamera.addEventListener('click', () => {
@@ -1075,6 +1206,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshCameraUI();
     syncCameraEditorFields();
     recalcExposure();
+    persistSettings();
   });
 
   btnSavePaper.addEventListener('click', () => {
@@ -1099,7 +1231,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshPaperUI();
     syncPaperEditorFields();
     recalcExposure();
-    Store.saveSettings({ ...Store.loadSettings(), cameraId: currentCameraId, paperId: currentPaperId, facingMode: webcamFacingMode });
+    persistSettings();
   });
 
   btnNewPaper.addEventListener('click', () => {
@@ -1115,6 +1247,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshPaperUI();
     syncPaperEditorFields();
     recalcExposure();
+    persistSettings();
   });
 
   btnDeletePaper.addEventListener('click', () => {
@@ -1129,6 +1262,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshPaperUI();
     syncPaperEditorFields();
     recalcExposure();
+    persistSettings();
   });
 
   btnFlipCamera.addEventListener('click', () => { flipCamera().catch(() => {}); });
@@ -1140,18 +1274,19 @@ document.addEventListener('DOMContentLoaded', () => {
   evComp.addEventListener('input', () => {
     evCompensation = parseFloat(evComp.value) || 0;
     updateEvCompUI();
-    Store.saveSettings({
-      ...Store.loadSettings(),
-      cameraId: currentCameraId,
-      paperId: currentPaperId,
-      facingMode: webcamFacingMode,
-      evCompensation
-    });
+    persistSettings();
     if (isWebcam && !pinholeEngine.isExposing) {
       // La EV suavizada es sin compensar: recalcExposure() suma el nuevo valor al instante
       recalcExposure();
     }
   });
+
+  if (btnToggleUI) {
+    btnToggleUI.addEventListener('click', () => {
+      applyUiMode(isMinimalUI() ? 'classic' : 'minimal');
+      persistSettings();
+    });
+  }
 
   // --- Init ---
   (function init() {
@@ -1162,6 +1297,7 @@ document.addEventListener('DOMContentLoaded', () => {
     evCompensation = isFinite(Number(settings.evCompensation))
       ? Math.max(-6, Math.min(4, Number(settings.evCompensation)))
       : 0;
+    applyUiMode(settings.uiMode === 'minimal' ? 'minimal' : 'classic');
     updateEvCompUI();
     updateFlipButtonLabel();
 
@@ -1170,6 +1306,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshCameraUI();
     refreshPaperUI();
     resetDarkroomUI();
+    updateNavState();
     updateSceneInfo(currentSceneKey);
     updateExposureUI();
   })();

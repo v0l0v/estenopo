@@ -64,7 +64,6 @@ class PinholeEngine {
     this.frameCount = 0;
     this.totalExposureTime = 0;
     this.exposureStartTime = 0;
-    this.referenceLuminance = null;
     this.accumR.fill(0);
     this.accumG.fill(0);
     this.accumB.fill(0);
@@ -83,21 +82,39 @@ class PinholeEngine {
     return this.totalExposureTime;
   }
 
+  _drawCover(ctx, el, w, h, mirror = false) {
+    const srcW = el.tagName === 'VIDEO' ? el.videoWidth : (el.naturalWidth || el.width || w);
+    const srcH = el.tagName === 'VIDEO' ? el.videoHeight : (el.naturalHeight || el.height || h);
+    let sx = 0, sy = 0, sw = srcW, sh = srcH;
+    if (srcW > 0 && srcH > 0) {
+      const targetRatio = w / h;
+      const srcRatio = srcW / srcH;
+      if (srcRatio > targetRatio) {
+        sw = srcH * targetRatio;
+        sx = (srcW - sw) / 2;
+      } else if (srcRatio < targetRatio) {
+        sh = srcW / targetRatio;
+        sy = (srcH - sh) / 2;
+      }
+    }
+    if (mirror) {
+      ctx.save();
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(el, sx, sy, sw, sh, 0, 0, w, h);
+      ctx.restore();
+    } else {
+      ctx.drawImage(el, sx, sy, sw, sh, 0, 0, w, h);
+    }
+  }
+
   // Acumula un frame real (webcam/vídeo). Esto crea el efecto fantasma.
   captureFrame(sourceElement, { mirror = false } = {}) {
     if (!this.isExposing || !sourceElement) return;
     const w = this.width;
     const h = this.height;
     try {
-      if (mirror) {
-        this.sourceCtx.save();
-        this.sourceCtx.translate(w, 0);
-        this.sourceCtx.scale(-1, 1);
-        this.sourceCtx.drawImage(sourceElement, 0, 0, w, h);
-        this.sourceCtx.restore();
-      } else {
-        this.sourceCtx.drawImage(sourceElement, 0, 0, w, h);
-      }
+      this._drawCover(this.sourceCtx, sourceElement, w, h, mirror);
     } catch (_) {
       return; // vídeo no listo todavía
     }
@@ -138,7 +155,7 @@ class PinholeEngine {
     if (!hasAccumulation) {
       this.sourceCtx.clearRect(0, 0, w, h);
       if (this._sourceReady(baseImageElement)) {
-        try { this.sourceCtx.drawImage(baseImageElement, 0, 0, w, h); } catch (_) {}
+        try { this._drawCover(this.sourceCtx, baseImageElement, w, h, false); } catch (_) {}
       } else {
         // fondo neutro si no hay imagen
         this.sourceCtx.fillStyle = '#808080';
