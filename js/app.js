@@ -1,0 +1,1122 @@
+// Estenopo - Controlador principal
+// Flujo: exposición (lata) -> revelado (laboratorio) -> positivado (tendedero)
+
+document.addEventListener('DOMContentLoaded', () => {
+  // --- DOM ---
+  const referencePhoto = document.getElementById('referencePhoto');
+  const webcamVideo = document.getElementById('webcamVideo');
+  const darkroomCanvas = document.getElementById('darkroomCanvas');
+  const finalPrintCanvas = document.getElementById('finalPrintCanvas');
+
+  const navToma = document.getElementById('navToma');
+  const navDarkroom = document.getElementById('navDarkroom');
+  const navTendedero = document.getElementById('navTendedero');
+  const viewToma = document.getElementById('view-toma');
+  const viewDarkroom = document.getElementById('view-darkroom');
+  const viewTendedero = document.getElementById('view-tendedero');
+
+  const sceneSelect = document.getElementById('sceneSelect');
+  const sceneLight = document.getElementById('sceneLight');
+  const sceneHint = document.getElementById('sceneHint');
+  const sceneLore = document.getElementById('sceneLore');
+  const cameraSelect = document.getElementById('cameraSelect');
+  const paperSelect = document.getElementById('paperSelect');
+  const btnManageCameras = document.getElementById('btnManageCameras');
+  const btnManagePapers = document.getElementById('btnManagePapers');
+  const cameraEditor = document.getElementById('cameraEditor');
+  const paperEditor = document.getElementById('paperEditor');
+  const camName = document.getElementById('camName');
+  const camFocal = document.getElementById('camFocal');
+  const camPinhole = document.getElementById('camPinhole');
+  const camFormat = document.getElementById('camFormat');
+  const btnSaveCamera = document.getElementById('btnSaveCamera');
+  const btnNewCamera = document.getElementById('btnNewCamera');
+  const btnDeleteCamera = document.getElementById('btnDeleteCamera');
+  const paperName = document.getElementById('paperName');
+  const paperIso = document.getElementById('paperIso');
+  const paperRec = document.getElementById('paperRec');
+  const paperSize = document.getElementById('paperSize');
+  const btnSavePaper = document.getElementById('btnSavePaper');
+  const btnNewPaper = document.getElementById('btnNewPaper');
+  const btnDeletePaper = document.getElementById('btnDeletePaper');
+  const specFocal = document.getElementById('specFocal');
+  const specPinhole = document.getElementById('specPinhole');
+  const specFNumber = document.getElementById('specFNumber');
+  const specOptimal = document.getElementById('specOptimal');
+  const specIso = document.getElementById('specIso');
+  const specRec = document.getElementById('specRec');
+  const specSize = document.getElementById('specSize');
+  const calcTime = document.getElementById('calcTime');
+  const calcTimeDetail = document.getElementById('calcTimeDetail');
+  const calcEv = document.getElementById('calcEv');
+  const calcMetered = document.getElementById('calcMetered');
+  const calcCorrected = document.getElementById('calcCorrected');
+  const calcNote = document.getElementById('calcNote');
+  const btnFlipCamera = document.getElementById('btnFlipCamera');
+  const flipCameraText = document.getElementById('flipCameraText');
+  const gafferTape = document.getElementById('gafferTape');
+  const shutterCover = document.getElementById('shutterCover');
+  const btnShutter = document.getElementById('btnShutter');
+  const shutterIcon = document.getElementById('shutterIcon');
+  const shutterText = document.getElementById('shutterText');
+  const cookTimer = document.getElementById('cookTimer');
+  const cookStatus = document.getElementById('cookStatus');
+  const cookBar = document.getElementById('cookBar');
+  const targetWindowMarker = document.getElementById('targetWindowMarker');
+  const riskWarning = document.getElementById('riskWarning');
+  const btnGoToDarkroom = document.getElementById('btnGoToDarkroom');
+  const exposureLive = document.getElementById('exposureLive');
+
+  const devTimerText = document.getElementById('devTimerText');
+  const devStatusPill = document.getElementById('devStatusPill');
+  const fogThreatText = document.getElementById('fogThreatText');
+  const btnStartDev = document.getElementById('btnStartDev');
+  const btnStartStop = document.getElementById('btnStartStop');
+  const btnStartFix = document.getElementById('btnStartFix');
+  const btnAgitate = document.getElementById('btnAgitate');
+  const btnPositivar = document.getElementById('btnPositivar');
+  const toneSelect = document.getElementById('toneSelect');
+  const trayDev = document.getElementById('trayDev');
+  const trayStop = document.getElementById('trayStop');
+  const trayFix = document.getElementById('trayFix');
+  const paperFrame = document.getElementById('paperFrame');
+
+  const cardCityTitle = document.getElementById('cardCityTitle');
+  const cardMetaInfo = document.getElementById('cardMetaInfo');
+  const cardStamp = document.getElementById('cardStamp');
+  const verdictBadge = document.getElementById('verdictBadge');
+  const verdictTitle = document.getElementById('verdictTitle');
+  const verdictExposureText = document.getElementById('verdictExposureText');
+  const verdictChemicalText = document.getElementById('verdictChemicalText');
+  const verdictAdvice = document.getElementById('verdictAdvice');
+  const btnDownload = document.getElementById('btnDownload');
+  const btnNewShot = document.getElementById('btnNewShot');
+  const imageError = document.getElementById('imageError');
+
+  // --- Engines ---
+  const pinholeEngine = new PinholeEngine(800, 500);
+  const darkroom = new Darkroom(darkroomCanvas);
+
+  // --- State ---
+  const Store = window.EstenopoExposure;
+  let currentSceneKey = 'paris_torre_eiffel';
+  let isWebcam = false;
+  let webcamStream = null;
+  let webcamFacingMode = 'environment'; // default trasera en móvil
+  let exposureInterval = null;
+  let exposureRAF = null;
+  let webcamLightInterval = null;
+  let webcamSmoothedLuma = null;
+  let webcamRec = { idealTime: 12.0, timeTolerance: 3.5 };
+  let elapsedExposure = 0;
+  let developedNegativeData = null;
+  let finalPositiveData = null;
+  let photoLoadToken = 0;
+  let currentCameraId = null;
+  let currentPaperId = null;
+
+  // --- Utils ---
+  function audio() { return window.fotolataAudio; }
+  function safePlay(fnName, ...args) {
+    const a = audio();
+    const fn = a && a[fnName];
+    if (typeof fn === 'function') try { return fn.apply(a, args); } catch (_) {}
+  }
+
+  function showImageError(msg) {
+    if (!imageError) return;
+    imageError.textContent = msg;
+    imageError.classList.toggle('visible', Boolean(msg));
+  }
+
+  function setControlsLocked(locked) {
+    sceneSelect.disabled = locked;
+    if (cameraSelect) cameraSelect.disabled = locked;
+    if (paperSelect) paperSelect.disabled = locked;
+    if (btnManageCameras) btnManageCameras.disabled = locked;
+    if (btnManagePapers) btnManagePapers.disabled = locked;
+    // El obturador/cinta deben seguir disponibles para poder cerrar la exposición.
+    btnShutter.disabled = false;
+    gafferTape.style.pointerEvents = 'auto';
+    gafferTape.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    if (locked) {
+      gafferTape.title = 'Puedes cerrar la cinta para terminar la exposición (la escena/cámara quedan bloqueadas)';
+    } else {
+      refreshCameraUI();
+    }
+  }
+
+  function getCurrentCamera() {
+    return Store.getCameraById(currentCameraId) || Store.getCameras()[0] || null;
+  }
+  function getCurrentPaper() {
+    return Store.getPaperById(currentPaperId) || Store.getPapers()[0] || null;
+  }
+
+  function populateCameraSelect() {
+    const cams = Store.getCameras();
+    if (!cams.find(c => c.id === currentCameraId)) currentCameraId = cams[0]?.id || null;
+    cameraSelect.innerHTML = '';
+    cams.forEach(cam => {
+      const opt = document.createElement('option');
+      opt.value = cam.id;
+      const N = Store.fNumber(cam.focalLengthMm, cam.pinholeMm);
+      opt.textContent = `${cam.name} (f/${N ? N.toFixed(0) : '—'})`;
+      cameraSelect.appendChild(opt);
+    });
+    cameraSelect.value = currentCameraId || '';
+  }
+
+  function populatePaperSelect() {
+    const papers = Store.getPapers();
+    if (!papers.find(p => p.id === currentPaperId)) currentPaperId = papers[0]?.id || null;
+    paperSelect.innerHTML = '';
+    papers.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = `${p.name} (ISO ${p.iso})`;
+      paperSelect.appendChild(opt);
+    });
+    paperSelect.value = currentPaperId || '';
+  }
+
+  function refreshCameraUI() {
+    const cam = getCurrentCamera();
+    if (!cam) return;
+    currentCameraId = cam.id;
+    const N = Store.fNumber(cam.focalLengthMm, cam.pinholeMm);
+    const dOpt = Store.optimalPinholeMm(cam.focalLengthMm);
+    specFocal.textContent = `focal ${Number(cam.focalLengthMm).toFixed(0)} mm`;
+    specPinhole.textContent = `Ø ${Number(cam.pinholeMm).toFixed(2)} mm`;
+    specFNumber.textContent = `f/${N ? N.toFixed(1) : '—'}`;
+    specOptimal.textContent = `óptimo Ø ${dOpt ? dOpt.toFixed(2) : '—'} mm`;
+    pinholeEngine.setCanType(cam.format || 'cilindrica');
+    // keep canSelect-like visual: update tape label hint
+    gafferTape.title = `Estenopo Ø ${Number(cam.pinholeMm).toFixed(2)} mm · f/${N ? N.toFixed(0) : '—'} · clic para abrir/cerrar`;
+    // sync editor fields when editor is closed (avoid overwriting user input)
+    if (cameraEditor.hasAttribute('hidden')) {
+      camName.value = cam.name;
+      camFocal.value = cam.focalLengthMm;
+      camPinhole.value = cam.pinholeMm;
+      camFormat.value = cam.format || 'cilindrica';
+    }
+  }
+
+  function refreshPaperUI() {
+    const paper = getCurrentPaper();
+    if (!paper) return;
+    currentPaperId = paper.id;
+    specIso.textContent = `ISO ${paper.iso}`;
+    specRec.textContent = `recip. p=${Number(paper.reciprocityP).toFixed(2)}`;
+    specSize.textContent = paper.size || '—';
+    if (paperEditor.hasAttribute('hidden')) {
+      paperName.value = paper.name;
+      paperIso.value = paper.iso;
+      paperRec.value = paper.reciprocityP;
+      paperSize.value = paper.size || '';
+    }
+  }
+
+  function getSceneEV() {
+    if (isWebcam) {
+      if (webcamSmoothedLuma == null) return 12;
+      // Map luminancia 0..255 a EV aproximado 6..16
+      return 6 + (Math.max(0, Math.min(255, webcamSmoothedLuma)) / 255) * 10;
+    }
+    return Store.SCENE_EV[currentSceneKey] ?? 14;
+  }
+
+  function recalcExposure() {
+    const cam = getCurrentCamera();
+    const paper = getCurrentPaper();
+    if (!cam || !paper) return;
+    const ev = getSceneEV();
+    const r = Store.computeExposure({
+      focalMm: cam.focalLengthMm,
+      pinholeMm: cam.pinholeMm,
+      iso: paper.iso,
+      ev,
+      reciprocityP: paper.reciprocityP
+    });
+
+    const corrected = r.correctedSeconds;
+    const metered = r.meteredSeconds;
+    // Playable target: use corrected time, clamped for simulator usability
+    let target = isFinite(corrected) ? corrected : 12;
+    const capped = Math.max(4, Math.min(target, 120));
+    const wasCapped = Math.abs(capped - target) > 0.5;
+    target = capped;
+    const tolerance = Math.max(1.5, target * 0.25);
+
+    // Update calc display
+    calcTime.textContent = Store.formatSeconds(corrected);
+    calcTimeDetail.textContent = `objetivo simulador: ${target.toFixed(1)} s (±${tolerance.toFixed(1)} s)`;
+    calcEv.textContent = `EV ${ev.toFixed(1)} · ${Store.evLabel(ev)}`;
+    calcMetered.textContent = Store.formatSeconds(metered);
+    calcCorrected.textContent = Store.formatSeconds(corrected) + (wasCapped ? ' (sim. limitado a 120 s)' : '');
+    calcNote.textContent = `f/${r.fNumber ? r.fNumber.toFixed(1) : '—'} · ISO ${paper.iso} · ${paper.name}. ${wasCapped ? 'La exposición real es muy larga; el simulador limita el objetivo a 120 s.' : 'Usa este tiempo como guía para tu toma real.'}`;
+
+    // Update scene hint to reflect calculation (for photo scenes; webcam has its own live text)
+    if (!isWebcam) {
+      sceneLight.textContent = `${Store.evLabel(ev)} (EV ${ev.toFixed(0)})`;
+      sceneHint.textContent = `Exposición recomendada: ${Store.formatSeconds(corrected)} (f/${r.fNumber ? r.fNumber.toFixed(0) : '—'}, ISO ${paper.iso}).`;
+    }
+
+    // Set simulator target
+    const rec = { idealTime: target, timeTolerance: tolerance };
+    webcamRec = rec; // reuse field as the current target for both modes
+    pinholeEngine.setSceneMetadata({ idealTime: target, timeTolerance: tolerance });
+    setupTargetMarker(target, tolerance);
+
+    return { ...r, target, tolerance, ev };
+  }
+
+  function getCurrentItem() {
+    const cam = getCurrentCamera();
+    const paper = getCurrentPaper();
+    const N = cam ? Store.fNumber(cam.focalLengthMm, cam.pinholeMm) : null;
+    const camLabel = cam ? `${cam.name} f/${N ? N.toFixed(0) : '—'}` : 'Cámara estenopeica';
+    const paperLabel = paper ? `${paper.name}` : 'Papel fotosensible';
+
+    if (currentSceneKey === 'webcam') {
+      return {
+        title: 'Retrato en Vivo (cámara)',
+        idealTime: webcamRec.idealTime,
+        timeTolerance: webcamRec.timeTolerance,
+        lightCondition: sceneLight.textContent || '💡 Luz de tu entorno',
+        hint: sceneHint.textContent || 'Tiempo estimado según luz medida.',
+        lore: 'Posa inmóvil para quedar nítido, o muévete para crear estelas fantasma.',
+        cameraLabel,
+        paperLabel
+      };
+    }
+    const scene = FOTOLATERAS_CATALOG[currentSceneKey] || { title: 'Escena', lightCondition: 'Luz ambiente', lore: '' };
+    return {
+      ...scene,
+      idealTime: webcamRec.idealTime,
+      timeTolerance: webcamRec.timeTolerance,
+      cameraLabel,
+      paperLabel
+    };
+  }
+
+  // --- Scene / camera setup ---
+  function updateSceneInfo(sceneKey) {
+    currentSceneKey = sceneKey;
+    showImageError('');
+
+    if (sceneKey === 'webcam') {
+      isWebcam = true;
+      referencePhoto.style.display = 'none';
+      webcamVideo.style.display = 'block';
+      btnFlipCamera.hidden = false;
+      sceneLight.textContent = '💡 Luz de tu entorno';
+      sceneHint.textContent = 'Midiendo luz… la exposición se calculará con tu cámara y papel.';
+      sceneLore.textContent = 'Posa inmóvil para quedar nítido. Si te mueves, aparecerás como un fantasma: así funciona la larga exposición estenopeica.';
+      recalcExposure();
+      initWebcam();
+    } else {
+      isWebcam = false;
+      stopWebcam();
+      webcamVideo.style.display = 'none';
+      webcamVideo.style.transform = '';
+      referencePhoto.style.display = 'block';
+      btnFlipCamera.hidden = true;
+
+      const item = FOTOLATERAS_CATALOG[sceneKey];
+      if (item) {
+        referencePhoto.alt = item.title;
+        const token = ++photoLoadToken;
+        referencePhoto.onload = () => { if (token === photoLoadToken) showImageError(''); };
+        referencePhoto.onerror = () => {
+          if (token !== photoLoadToken) return;
+          showImageError('No se pudo cargar la imagen de referencia. Comprueba assets/photos/.');
+        };
+        referencePhoto.src = item.image;
+        sceneLore.textContent = item.lore;
+        // Light/hint/target are driven by exposure calculation
+        recalcExposure();
+      }
+    }
+  }
+
+  function setupTargetMarker(ideal, tolerance) {
+    const maxScale = Math.max(30, ideal * 2.2);
+    const minIdealPct = Math.max(0, ((ideal - tolerance) / maxScale) * 100);
+    const maxIdealPct = Math.min(100, ((ideal + tolerance) / maxScale) * 100);
+    targetWindowMarker.style.left = `${minIdealPct}%`;
+    targetWindowMarker.style.width = `${Math.max(2, maxIdealPct - minIdealPct)}%`;
+  }
+
+  function measureWebcamLuminance() {
+    if (!webcamVideo || webcamVideo.readyState < 2 || webcamVideo.videoWidth === 0) return null;
+    const w = 64;
+    const h = 40;
+    const c = measureWebcamLuminance._canvas || (measureWebcamLuminance._canvas = document.createElement('canvas'));
+    if (c.width !== w) { c.width = w; c.height = h; }
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    try {
+      ctx.drawImage(webcamVideo, 0, 0, w, h);
+      const data = ctx.getImageData(0, 0, w, h).data;
+      let sum = 0;
+      const n = data.length / 4;
+      for (let i = 0; i < data.length; i += 4) {
+        // Luma aproximada (Rec. 709)
+        sum += data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722;
+      }
+      return sum / n;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function updateWebcamExposureRecommendation() {
+    if (!isWebcam) return;
+    const luma = measureWebcamLuminance();
+    if (luma == null) return;
+    webcamSmoothedLuma = (webcamSmoothedLuma == null) ? luma : (webcamSmoothedLuma * 0.7 + luma * 0.3);
+    // Recalculate exposure using EV derived from luminance + actual camera/paper
+    const res = recalcExposure();
+    // Add luminance context to hint
+    const ev = res ? res.ev : (6 + (webcamSmoothedLuma / 255) * 10);
+    const lightLabel = webcamSmoothedLuma >= 170 ? '☀️ Luz ambiente alta'
+      : webcamSmoothedLuma >= 110 ? '🌤️ Luz ambiente media'
+      : webcamSmoothedLuma >= 60 ? '☁️ Luz ambiente baja'
+      : '🌙 Luz ambiente muy baja';
+    sceneLight.textContent = `${lightLabel} (luma ${Math.round(webcamSmoothedLuma)}, EV ${ev.toFixed(1)})`;
+    if (res && isFinite(res.correctedSeconds)) {
+      sceneHint.textContent = `Recomendado: ${Store.formatSeconds(res.correctedSeconds)} · objetivo simulador ${res.target.toFixed(1)} s (±${res.tolerance.toFixed(1)} s).`;
+    }
+    sceneLore.textContent = 'La exposición se calcula con tu cámara y papel según la luz medida. Posa inmóvil o muévete para crear estelas fantasma.';
+  }
+
+  function startWebcamLightMeter() {
+    stopWebcamLightMeter();
+    webcamSmoothedLuma = null;
+    // Primer muestreo rápido y luego periódico
+    updateWebcamExposureRecommendation();
+    webcamLightInterval = setInterval(() => {
+      if (!isWebcam || pinholeEngine.isExposing) return;
+      updateWebcamExposureRecommendation();
+    }, 800);
+  }
+
+  function stopWebcamLightMeter() {
+    if (webcamLightInterval) { clearInterval(webcamLightInterval); webcamLightInterval = null; }
+  }
+
+  async function initWebcam() {
+    stopWebcam();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showImageError('Tu navegador no soporta cámara (getUserMedia).');
+      sceneSelect.value = 'paris_torre_eiffel';
+      updateSceneInfo('paris_torre_eiffel');
+      return;
+    }
+    try {
+      const constraints = {
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          facingMode: { ideal: webcamFacingMode }
+        },
+        audio: false
+      };
+      webcamStream = await navigator.mediaDevices.getUserMedia(constraints);
+      webcamVideo.srcObject = webcamStream;
+      await webcamVideo.play().catch(() => {});
+      // Mirror only for front camera
+      webcamVideo.style.transform = webcamFacingMode === 'user' ? 'scaleX(-1)' : 'none';
+      referencePhoto.style.transform = '';
+      showImageError('');
+      startWebcamLightMeter();
+      updateFlipButtonLabel();
+      updateFlipVisibility();
+    } catch (err) {
+      // Fallback: try without facingMode constraint
+      try {
+        webcamStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        webcamVideo.srcObject = webcamStream;
+        await webcamVideo.play().catch(() => {});
+        webcamVideo.style.transform = 'scaleX(-1)';
+        showImageError('No se pudo seleccionar la cámara solicitada; se usó la cámara disponible.');
+        startWebcamLightMeter();
+        updateFlipButtonLabel();
+        updateFlipVisibility();
+      } catch (err2) {
+        showImageError('No se pudo acceder a la cámara. Se vuelve a la escena de París.');
+        sceneSelect.value = 'paris_torre_eiffel';
+        updateSceneInfo('paris_torre_eiffel');
+      }
+    }
+  }
+
+  async function updateFlipVisibility() {
+    if (!isWebcam) { btnFlipCamera.hidden = true; return; }
+    if (!navigator.mediaDevices?.enumerateDevices) { btnFlipCamera.hidden = false; return; }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter(d => d.kind === 'videoinput');
+      // Show if multiple cameras, or on mobile-like environments where facingMode may work
+      const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+      btnFlipCamera.hidden = !(cams.length > 1 || isMobile);
+    } catch (_) {
+      btnFlipCamera.hidden = false;
+    }
+  }
+
+  function updateFlipButtonLabel() {
+    if (!flipCameraText) return;
+    flipCameraText.textContent = webcamFacingMode === 'user' ? 'Usar cámara trasera' : 'Usar cámara frontal';
+  }
+
+  async function flipCamera() {
+    if (!isWebcam) return;
+    webcamFacingMode = webcamFacingMode === 'user' ? 'environment' : 'user';
+    updateFlipButtonLabel();
+    Store.saveSettings({ ...Store.loadSettings(), cameraId: currentCameraId, paperId: currentPaperId, facingMode: webcamFacingMode });
+    // Re-init webcam with new facing mode
+    await initWebcam();
+  }
+
+  function stopWebcam() {
+    stopWebcamLightMeter();
+    if (webcamStream) {
+      webcamStream.getTracks().forEach(t => t.stop());
+      webcamStream = null;
+    }
+    webcamVideo.srcObject = null;
+  }
+
+  // --- Navigation ---
+  function setActiveStep(step) {
+    [viewToma, viewDarkroom, viewTendedero].forEach(v => v.classList.remove('active'));
+    [navToma, navDarkroom, navTendedero].forEach(n => { n.classList.remove('active', 'darkroom-active'); });
+
+    if (step === 'toma') {
+      viewToma.classList.add('active');
+      navToma.classList.add('active');
+      document.body.classList.remove('darkroom-mode');
+      safePlay('stopDarkroomAmbient');
+    } else if (step === 'darkroom') {
+      viewDarkroom.classList.add('active');
+      navDarkroom.classList.add('active', 'darkroom-active');
+      document.body.classList.add('darkroom-mode');
+      safePlay('startDarkroomAmbient');
+    } else {
+      viewTendedero.classList.add('active');
+      navTendedero.classList.add('active');
+      document.body.classList.remove('darkroom-mode');
+      safePlay('stopDarkroomAmbient');
+      safePlay('playPinSnap');
+      renderFinalPrint();
+      generateDiagnosis();
+    }
+  }
+
+  navToma.addEventListener('click', () => setActiveStep('toma'));
+  navDarkroom.addEventListener('click', () => { if (elapsedExposure > 0 && !pinholeEngine.isExposing) setActiveStep('darkroom'); });
+  navTendedero.addEventListener('click', () => { if (finalPositiveData) setActiveStep('tendedero'); });
+
+  // --- Exposure ---
+  function updateExposureUI() {
+    const item = getCurrentItem();
+    const ideal = item.idealTime || 12;
+    const tol = item.timeTolerance || 3.5;
+    const maxScale = Math.max(30, ideal * 2.2);
+    const pct = Math.min(100, (elapsedExposure / maxScale) * 100);
+    cookBar.style.width = `${pct}%`;
+    cookTimer.textContent = `${elapsedExposure.toFixed(1)}s`;
+
+    if (elapsedExposure <= 0) {
+      cookStatus.textContent = 'Sin exponer (Fría)';
+      cookStatus.style.color = '';
+      riskWarning.textContent = '⚠️ Si destapas muy poco quedará subexpuesta; si te pasas, quemarás la emulsión.';
+      return;
+    }
+
+    if (elapsedExposure < (ideal - tol)) {
+      cookStatus.textContent = 'Subexpuesta (Poco hecha)';
+      cookStatus.style.color = '#7fb069';
+      riskWarning.textContent = '⏳ Aún le falta luz: el negativo quedará débil.';
+    } else if (elapsedExposure <= (ideal + tol)) {
+      cookStatus.textContent = '¡PUNTO ÓPTIMO (AL DENTE)!';
+      cookStatus.style.color = '#e9c46a';
+      riskWarning.textContent = '✨ ¡Zona dorada! Tapa el estenopo para congelar la luz perfecta.';
+    } else if (elapsedExposure <= ideal * 1.8) {
+      cookStatus.textContent = 'Sobreexpuesta (Muy cocida)';
+      cookStatus.style.color = '#f4a261';
+      riskWarning.textContent = '⚠️ ¡Peligro! La luz está quemando las altas luces.';
+    } else {
+      cookStatus.textContent = '¡CALCINADA POR EL SOL!';
+      cookStatus.style.color = '#e76f51';
+      riskWarning.textContent = '🔥 Papel quemado: la emulsión quedará negra como el carbón.';
+    }
+  }
+
+  function stopExposureTimers() {
+    if (exposureInterval) { clearInterval(exposureInterval); exposureInterval = null; }
+    if (exposureRAF) { cancelAnimationFrame(exposureRAF); exposureRAF = null; }
+  }
+
+  function startAccumulationLoop() {
+    if (!isWebcam) return;
+    const step = () => {
+      if (!pinholeEngine.isExposing) return;
+      // Espejo solo en cámara frontal (selfie) para coincidir con la vista previa.
+      pinholeEngine.captureFrame(webcamVideo, { mirror: webcamFacingMode === 'user' });
+      exposureRAF = requestAnimationFrame(step);
+    };
+    exposureRAF = requestAnimationFrame(step);
+  }
+
+  function toggleShutter() {
+    safePlay('init'); safePlay('resume');
+    if (!pinholeEngine.isExposing) {
+      // Abrir
+      stopWebcamLightMeter(); // congelar objetivo de luz durante la exposición
+      elapsedExposure = 0;
+      pinholeEngine.startExposure();
+      shutterCover.classList.add('open');
+      btnShutter.classList.add('active');
+      btnShutter.setAttribute('aria-pressed', 'true');
+      shutterIcon.textContent = '🔒';
+      shutterText.textContent = 'TAPAR ESTENOPO (CERRAR COCCIÓN)';
+      if (exposureLive) exposureLive.textContent = 'Exposición en curso';
+      setControlsLocked(true);
+      btnGoToDarkroom.disabled = true;
+      safePlay('playTapePeel');
+
+      startAccumulationLoop();
+
+      let lastTick = 0;
+      exposureInterval = setInterval(() => {
+        elapsedExposure += 0.1;
+        updateExposureUI();
+        // tick sonoro cada segundo
+        const whole = Math.floor(elapsedExposure);
+        if (whole !== lastTick) {
+          lastTick = whole;
+          const item = getCurrentItem();
+          const ideal = item.idealTime || 12;
+          safePlay('playCookTick', 0.9 + (elapsedExposure / ideal) * 0.2);
+        }
+      }, 100);
+    } else {
+      // Cerrar
+      stopExposureTimers();
+      pinholeEngine.stopExposure();
+      shutterCover.classList.remove('open');
+      btnShutter.classList.remove('active');
+      btnShutter.setAttribute('aria-pressed', 'false');
+      shutterIcon.textContent = '🔓';
+      shutterText.textContent = 'DESTAPAR ESTENOPO (COMENZAR COCCIÓN)';
+      if (exposureLive) exposureLive.textContent = `Exposición finalizada: ${elapsedExposure.toFixed(1)} segundos`;
+      setControlsLocked(false);
+      safePlay('playTapeStick');
+      btnGoToDarkroom.disabled = elapsedExposure <= 0;
+      if (isWebcam) startWebcamLightMeter(); // reanudar medición para una nueva toma
+    }
+  }
+
+  btnShutter.addEventListener('click', toggleShutter);
+  gafferTape.addEventListener('click', toggleShutter);
+  gafferTape.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleShutter(); }
+  });
+
+  // Teclado: Espacio alterna obturador cuando la vista de toma está activa
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space') return;
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(tag)) return;
+    if (!viewToma.classList.contains('active')) return;
+    e.preventDefault();
+    toggleShutter();
+  });
+
+  // --- Ir al laboratorio ---
+  btnGoToDarkroom.addEventListener('click', () => {
+    if (pinholeEngine.isExposing) toggleShutter();
+    if (elapsedExposure <= 0) return;
+
+    // Para modo foto (sin acumulación), la fuente es la imagen.
+    // Para webcam, usamos la acumulación real capturada.
+    const sourceEl = isWebcam ? webcamVideo : referencePhoto;
+    if (!isWebcam && !pinholeEngine._sourceReady(referencePhoto)) {
+      showImageError('La imagen aún no ha cargado. Espera un momento e inténtalo de nuevo.');
+      return;
+    }
+
+    developedNegativeData = pinholeEngine.generateNegativeFromSource(sourceEl);
+    darkroom.loadNegative(developedNegativeData);
+    resetDarkroomUI();
+    setActiveStep('darkroom');
+  });
+
+  // --- Darkroom UI ---
+  function resetDarkroomUI() {
+    devTimerText.textContent = '00.0s';
+    devStatusPill.textContent = 'En espera';
+    devStatusPill.style.color = '#a89f91';
+    fogThreatText.textContent = '0% (Seguro)';
+    fogThreatText.style.color = '#588157';
+
+    btnStartDev.disabled = false;
+    btnStartStop.disabled = true;
+    btnStartFix.disabled = true;
+    btnPositivar.disabled = true;
+    btnPositivar.style.background = '';
+    btnPositivar.style.color = '';
+    trayDev.className = 'chemical-tray active-step';
+    trayStop.className = 'chemical-tray';
+    trayFix.className = 'chemical-tray';
+  }
+
+  darkroom.onTick = (devSec, effSec, fogAmount) => {
+    devTimerText.textContent = `${effSec.toFixed(1)}s`;
+    if (effSec < 7.0) {
+      devStatusPill.textContent = 'Reacción inicial (Sub-revelado)';
+      devStatusPill.style.color = '#7fb069';
+    } else if (effSec <= 14.5 && fogAmount === 0) {
+      devStatusPill.textContent = 'Densidad máxima (D-Max ideal)';
+      devStatusPill.style.color = '#e9c46a';
+    } else if (effSec <= 17.0) {
+      devStatusPill.textContent = '⚠️ Alerta: peligro inminente';
+      devStatusPill.style.color = '#f4a261';
+    } else {
+      devStatusPill.textContent = '💀 ¡VELO QUÍMICO ACTIVO!';
+      devStatusPill.style.color = '#e63946';
+    }
+    const fogPct = Math.round(fogAmount * 100);
+    fogThreatText.textContent = `${fogPct}% ${fogPct > 0 ? '(Oxidando plata)' : '(Seguro)'}`;
+    fogThreatText.style.color = fogPct === 0 ? '#588157' : (fogPct < 40 ? '#f4a261' : '#e63946');
+  };
+
+  btnStartDev.addEventListener('click', () => {
+    if (darkroom.stage !== 'ready') return;
+    btnStartDev.disabled = true;
+    btnStartStop.disabled = false;
+    trayDev.classList.add('active-step');
+    trayStop.classList.add('active-step');
+    darkroom.startDeveloping();
+  });
+
+  btnAgitate.addEventListener('click', () => darkroom.agitate());
+  paperFrame.addEventListener('click', () => { if (darkroom.stage === 'developing') darkroom.agitate(); });
+  paperFrame.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); darkroom.agitate(); } });
+
+  btnStartStop.addEventListener('click', () => {
+    if (darkroom.stage !== 'developing') return;
+    btnStartStop.disabled = true;
+    darkroom.applyStopBath(() => {
+      trayDev.className = 'chemical-tray completed';
+      trayStop.className = 'chemical-tray completed';
+      trayFix.className = 'chemical-tray active-step';
+      btnStartFix.disabled = false;
+    });
+  });
+
+  btnStartFix.addEventListener('click', () => {
+    if (darkroom.stage !== 'stopped') return;
+    btnStartFix.disabled = true;
+    darkroom.applyFixer(() => {
+      trayFix.className = 'chemical-tray completed';
+      btnPositivar.disabled = false;
+    });
+  });
+
+  btnPositivar.addEventListener('click', () => {
+    if (!(darkroom.stage === 'fixed' || darkroom.stage === 'positive')) return;
+    darkroom.createPositive(pinholeEngine, toneSelect.value);
+    finalPositiveData = darkroom.currentData;
+    setTimeout(() => setActiveStep('tendedero'), 500);
+  });
+
+  toneSelect.addEventListener('change', () => {
+    if (darkroom.stage === 'positive') {
+      darkroom.createPositive(pinholeEngine, toneSelect.value);
+      finalPositiveData = darkroom.currentData;
+      renderFinalPrint();
+    }
+  });
+
+  // --- Tendedero / diagnóstico ---
+  function renderFinalPrint() {
+    if (!finalPositiveData) return;
+    finalPrintCanvas.width = finalPositiveData.width;
+    finalPrintCanvas.height = finalPositiveData.height;
+    const ctx = finalPrintCanvas.getContext('2d');
+    ctx.putImageData(finalPositiveData, 0, 0);
+
+    const item = getCurrentItem();
+    const cam = getCurrentCamera();
+    const paper = getCurrentPaper();
+    const N = cam ? Store.fNumber(cam.focalLengthMm, cam.pinholeMm) : null;
+    const camLabel = cam ? `${cam.name} · f=${cam.focalLengthMm}mm Ø${cam.pinholeMm}mm (f/${N ? N.toFixed(0) : '—'})` : 'Cámara estenopeica';
+    const paperLabel = paper ? `${paper.name} ISO ${paper.iso}` : 'Papel';
+    cardCityTitle.textContent = item.title || 'Retrato en Vivo';
+    cardMetaInfo.textContent = `${elapsedExposure.toFixed(1)}s · ${camLabel} · ${paperLabel}`;
+  }
+
+  function generateDiagnosis() {
+    const item = getCurrentItem();
+    const ideal = item.idealTime || 12.0;
+    const tol = item.timeTolerance || 3.5;
+    const actual = elapsedExposure;
+    const diffPct = Math.round(((actual - ideal) / ideal) * 100);
+    const effDev = darkroom.effectiveDevSeconds;
+    const fog = darkroom.chemicalFog;
+
+    let expStatus = 'perfect';
+    if (actual < ideal - tol) expStatus = actual < (ideal * 0.45) ? 'severe_under' : 'under';
+    else if (actual > ideal + tol) expStatus = actual > (ideal * 1.8) ? 'severe_over' : 'over';
+
+    if (expStatus === 'perfect') {
+      verdictExposureText.textContent = `🎯 Luz clavada: ${actual.toFixed(1)}s (${diffPct >= 0 ? '+' : ''}${diffPct}% vs ${ideal}s objetivo). Rango tonal completo.`;
+      verdictExposureText.style.color = '#7fb069';
+    } else if (expStatus === 'under') {
+      verdictExposureText.textContent = `⏳ Subexpuesta: ${actual.toFixed(1)}s (${diffPct}% vs ${ideal}s). Faltó tiempo al sol.`;
+      verdictExposureText.style.color = '#e9c46a';
+    } else if (expStatus === 'severe_under') {
+      verdictExposureText.textContent = `❄️ Cruda (subexposición severa): ${actual.toFixed(1)}s. La luz apenas rozó la emulsión.`;
+      verdictExposureText.style.color = '#e76f51';
+    } else if (expStatus === 'over') {
+      verdictExposureText.textContent = `🔥 Sobreexpuesta: ${actual.toFixed(1)}s (+${diffPct}%). El sol quemó las altas luces.`;
+      verdictExposureText.style.color = '#f4a261';
+    } else {
+      verdictExposureText.textContent = `💥 Calcinada: ${actual.toFixed(1)}s (+${diffPct}%). Emulsión quemada y solarizada.`;
+      verdictExposureText.style.color = '#e76f51';
+    }
+
+    let chemStatus = 'perfect';
+    if (effDev < 7.0) chemStatus = 'under_dev';
+    else if (fog > 0.35) chemStatus = 'ruined_fog';
+    else if (fog > 0) chemStatus = 'mild_fog';
+
+    if (chemStatus === 'perfect') {
+      verdictChemicalText.textContent = `✨ Revelado impecable (${effDev.toFixed(1)}s efectivo). Paro a tiempo.`;
+      verdictChemicalText.style.color = '#7fb069';
+    } else if (chemStatus === 'under_dev') {
+      verdictChemicalText.textContent = `🥛 Sub-revelado (${effDev.toFixed(1)}s): el paro llegó demasiado pronto.`;
+      verdictChemicalText.style.color = '#e9c46a';
+    } else if (chemStatus === 'mild_fog') {
+      verdictChemicalText.textContent = `🌫️ Velo químico incipiente (${Math.round(fog * 100)}%): te demoraste en el revelador.`;
+      verdictChemicalText.style.color = '#f4a261';
+    } else {
+      verdictChemicalText.textContent = `💀 Velo químico destructivo (${Math.round(fog * 100)}%): la plata se oxidó.`;
+      verdictChemicalText.style.color = '#e76f51';
+    }
+
+    if (expStatus === 'perfect' && chemStatus === 'perfect') {
+      verdictBadge.textContent = '🏆 OBRA MAESTRA ESTENOPEICA';
+      verdictBadge.style.color = '#7fb069';
+      verdictTitle.textContent = '¡Has capturado la esencia del tiempo lento!';
+      verdictAdvice.textContent = '«Una toma digna de colgar en la cuerda: luz, paciencia y química en equilibrio.»';
+      cardStamp.textContent = 'ESTENOPO · EXCELENCIA';
+      cardStamp.style.borderColor = '#2a9d8f';
+      cardStamp.style.color = '#2a9d8f';
+    } else if (chemStatus === 'ruined_fog') {
+      verdictBadge.textContent = '💀 COPIA ARRUINADA EN LABORATORIO';
+      verdictBadge.style.color = '#e76f51';
+      verdictTitle.textContent = 'La química devoró tu fotografía';
+      verdictAdvice.textContent = '«En el cuarto oscuro, el tiempo no perdona. Aplica el baño de paro antes de los 15 segundos.»';
+      cardStamp.textContent = 'VELADA · QUÍMICA';
+      cardStamp.style.borderColor = '#e63946';
+      cardStamp.style.color = '#e63946';
+    } else if (expStatus === 'severe_over' || expStatus === 'severe_under') {
+      verdictBadge.textContent = '⚠️ EXPOSICIÓN FALLIDA';
+      verdictBadge.style.color = '#e76f51';
+      verdictTitle.textContent = expStatus === 'severe_over' ? 'El fuego del sol calcinó la lata' : 'La hojalata se quedó con hambre de luz';
+      verdictAdvice.textContent = '«Calcular la luz a ojo es un arte. Ajusta el tiempo según la escena y vuelve a intentarlo.»';
+      cardStamp.textContent = 'DISPARO · IRREGULAR';
+      cardStamp.style.borderColor = '#9c2e2e';
+      cardStamp.style.color = '#9c2e2e';
+    } else {
+      verdictBadge.textContent = '📷 BUENA COCCIÓN CON CARÁCTER';
+      verdictBadge.style.color = '#e9c46a';
+      verdictTitle.textContent = 'Fotografía con pátina artesanal';
+      verdictAdvice.textContent = '«Las imperfecciones son la firma viva de la fotografía estenopeica.»';
+      cardStamp.textContent = 'ESTENOPO · ENLATADA';
+      cardStamp.style.borderColor = '#9c2e2e';
+      cardStamp.style.color = '#9c2e2e';
+    }
+  }
+
+  // --- Descargar ---
+  btnDownload.addEventListener('click', () => {
+    if (!finalPositiveData) return;
+    const exportCanvas = document.createElement('canvas');
+    exportCanvas.width = 1000;
+    exportCanvas.height = 740;
+    const ctx = exportCanvas.getContext('2d');
+
+    ctx.fillStyle = '#f7f4ee';
+    ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+    ctx.fillStyle = 'rgba(0,0,0,0.015)';
+    for (let i = 0; i < 4000; i++) ctx.fillRect(Math.random() * exportCanvas.width, Math.random() * exportCanvas.height, 2, 2);
+
+    const photoX = 100, photoY = 70, photoW = 800, photoH = 500;
+    ctx.strokeStyle = '#1a1816';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(photoX - 1, photoY - 1, photoW + 2, photoH + 2);
+    ctx.drawImage(finalPrintCanvas, photoX, photoY, photoW, photoH);
+
+    ctx.fillStyle = '#222';
+    ctx.font = 'bold 22px "Playfair Display", Georgia, serif';
+    ctx.fillText(cardCityTitle.textContent, photoX, photoY + photoH + 46);
+
+    ctx.fillStyle = '#666';
+    ctx.font = '14px "JetBrains Mono", monospace';
+    const dateStr = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' });
+    ctx.fillText(`${cardMetaInfo.textContent} · ${dateStr}`, photoX, photoY + photoH + 72);
+
+    ctx.save();
+    ctx.translate(exportCanvas.width - 240, photoY + photoH + 25);
+    ctx.rotate(-0.09);
+    ctx.strokeStyle = cardStamp.style.borderColor || '#9c2e2e';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(0, 0, 160, 42);
+    ctx.fillStyle = cardStamp.style.color || '#9c2e2e';
+    ctx.font = 'bold 12px "JetBrains Mono", monospace';
+    ctx.fillText('ESTENOPO', 18, 20);
+    ctx.font = '10px "JetBrains Mono", monospace';
+    ctx.fillText(cardStamp.textContent, 18, 34);
+    ctx.restore();
+
+    const link = document.createElement('a');
+    const safeTitle = (cardCityTitle.textContent || 'foto').replace(/[^a-zA-Z0-9áéíóúñÁÉÍÓÚÑ]/g, '_').toLowerCase();
+    link.download = `estenopo_${safeTitle}_${Date.now()}.png`;
+    link.href = exportCanvas.toDataURL('image/png');
+    link.click();
+  });
+
+  // --- Reset completo ---
+  function resetSession() {
+    stopExposureTimers();
+    if (pinholeEngine.isExposing) pinholeEngine.stopExposure();
+    pinholeEngine.reset();
+    darkroom.reset();
+
+    elapsedExposure = 0;
+    developedNegativeData = null;
+    finalPositiveData = null;
+
+    // UI exposición
+    cookTimer.textContent = '00.0s';
+    cookBar.style.width = '0%';
+    cookStatus.textContent = 'Sin exponer (Fría)';
+    cookStatus.style.color = '';
+    riskWarning.textContent = '⚠️ Si destapas muy poco quedará subexpuesta; si te pasas, quemarás la emulsión.';
+    shutterCover.classList.remove('open');
+    btnShutter.classList.remove('active');
+    btnShutter.setAttribute('aria-pressed', 'false');
+    shutterIcon.textContent = '🔓';
+    shutterText.textContent = 'DESTAPAR ESTENOPO (COMENZAR COCCIÓN)';
+    btnGoToDarkroom.disabled = true;
+    if (exposureLive) exposureLive.textContent = 'Listo para exponer';
+    setControlsLocked(false);
+
+    resetDarkroomUI();
+    darkroom.clearCanvas();
+    finalPrintCanvas.getContext('2d').clearRect(0, 0, finalPrintCanvas.width, finalPrintCanvas.height);
+
+    // mantener escena actual pero refrescar metadatos
+    updateSceneInfo(currentSceneKey);
+    setActiveStep('toma');
+  }
+
+  btnNewShot.addEventListener('click', resetSession);
+
+  // --- Controles de escena ---
+  sceneSelect.addEventListener('change', (e) => {
+    if (pinholeEngine.isExposing) { e.target.value = currentSceneKey; return; }
+    // cambiar escena implica nueva sesión limpia
+    const next = e.target.value;
+    resetSession();
+    sceneSelect.value = next;
+    updateSceneInfo(next);
+  });
+
+  // --- Cámara / papel ---
+  cameraSelect.addEventListener('change', (e) => {
+    if (pinholeEngine.isExposing) { e.target.value = currentCameraId; return; }
+    currentCameraId = e.target.value;
+    Store.saveSettings({ ...Store.loadSettings(), cameraId: currentCameraId, paperId: currentPaperId, facingMode: webcamFacingMode });
+    refreshCameraUI();
+    syncCameraEditorFields();
+    recalcExposure();
+    if (isWebcam) updateWebcamExposureRecommendation();
+    safePlay('playCanResonance', 380, 0.25, 0.15);
+  });
+
+  paperSelect.addEventListener('change', (e) => {
+    if (pinholeEngine.isExposing) { e.target.value = currentPaperId; return; }
+    currentPaperId = e.target.value;
+    Store.saveSettings({ ...Store.loadSettings(), cameraId: currentCameraId, paperId: currentPaperId, facingMode: webcamFacingMode });
+    refreshPaperUI();
+    syncPaperEditorFields();
+    recalcExposure();
+    if (isWebcam) updateWebcamExposureRecommendation();
+  });
+
+  function toggleEditor(btn, panel) {
+    const open = panel.hasAttribute('hidden');
+    if (open) panel.removeAttribute('hidden'); else panel.setAttribute('hidden', '');
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? 'Cerrar' : 'Gestionar';
+  }
+  function syncCameraEditorFields() {
+    const cam = getCurrentCamera();
+    if (!cam) return;
+    camName.value = cam.name;
+    camFocal.value = cam.focalLengthMm;
+    camPinhole.value = cam.pinholeMm;
+    camFormat.value = cam.format || 'cilindrica';
+  }
+  function syncPaperEditorFields() {
+    const paper = getCurrentPaper();
+    if (!paper) return;
+    paperName.value = paper.name;
+    paperIso.value = paper.iso;
+    paperRec.value = paper.reciprocityP;
+    paperSize.value = paper.size || '';
+  }
+  btnManageCameras.addEventListener('click', () => {
+    const wasHidden = cameraEditor.hasAttribute('hidden');
+    toggleEditor(btnManageCameras, cameraEditor);
+    if (wasHidden) syncCameraEditorFields();
+  });
+  btnManagePapers.addEventListener('click', () => {
+    const wasHidden = paperEditor.hasAttribute('hidden');
+    toggleEditor(btnManagePapers, paperEditor);
+    if (wasHidden) syncPaperEditorFields();
+  });
+
+  btnSaveCamera.addEventListener('click', () => {
+    const name = (camName.value || '').trim() || 'Mi cámara';
+    const focalLengthMm = parseFloat(camFocal.value);
+    const pinholeMm = parseFloat(camPinhole.value);
+    const format = camFormat.value || 'cilindrica';
+    if (!isFinite(focalLengthMm) || focalLengthMm <= 0 || !isFinite(pinholeMm) || pinholeMm <= 0) {
+      showImageError('Revisa la distancia focal y el diámetro del estenopo (deben ser números > 0).');
+      return;
+    }
+    showImageError('');
+    const existing = Store.getCameraById(currentCameraId);
+    if (existing) {
+      Store.updateCamera(currentCameraId, { name, focalLengthMm, pinholeMm, format });
+    } else {
+      const created = Store.addCamera({ name, focalLengthMm, pinholeMm, format });
+      currentCameraId = created.id;
+    }
+    populateCameraSelect();
+    cameraSelect.value = currentCameraId;
+    refreshCameraUI();
+    syncCameraEditorFields();
+    recalcExposure();
+    Store.saveSettings({ ...Store.loadSettings(), cameraId: currentCameraId, paperId: currentPaperId, facingMode: webcamFacingMode });
+  });
+
+  btnNewCamera.addEventListener('click', () => {
+    const created = Store.addCamera({
+      name: 'Mi cámara nueva',
+      focalLengthMm: parseFloat(camFocal.value) || 45,
+      pinholeMm: parseFloat(camPinhole.value) || 0.30,
+      format: camFormat.value || 'cilindrica'
+    });
+    currentCameraId = created.id;
+    populateCameraSelect();
+    cameraSelect.value = currentCameraId;
+    refreshCameraUI();
+    syncCameraEditorFields();
+    recalcExposure();
+  });
+
+  btnDeleteCamera.addEventListener('click', () => {
+    const cams = Store.getCameras();
+    if (cams.length <= 1) { showImageError('Debe quedar al menos una cámara.'); return; }
+    const name = getCurrentCamera()?.name || 'esta cámara';
+    if (!confirm(`¿Borrar "${name}"?`)) return;
+    Store.deleteCamera(currentCameraId);
+    currentCameraId = Store.getCameras()[0].id;
+    populateCameraSelect();
+    cameraSelect.value = currentCameraId;
+    refreshCameraUI();
+    syncCameraEditorFields();
+    recalcExposure();
+  });
+
+  btnSavePaper.addEventListener('click', () => {
+    const name = (paperName.value || '').trim() || 'Mi papel';
+    const iso = parseFloat(paperIso.value);
+    const reciprocityP = parseFloat(paperRec.value);
+    const size = (paperSize.value || '').trim() || '4x5"';
+    if (!isFinite(iso) || iso <= 0 || !isFinite(reciprocityP) || reciprocityP <= 0 || reciprocityP > 1) {
+      showImageError('Revisa ISO (>0) y reciprocidad p (entre 0 y 1).');
+      return;
+    }
+    showImageError('');
+    const existing = Store.getPaperById(currentPaperId);
+    if (existing) {
+      Store.updatePaper(currentPaperId, { name, iso, reciprocityP, size });
+    } else {
+      const created = Store.addPaper({ name, iso, reciprocityP, size });
+      currentPaperId = created.id;
+    }
+    populatePaperSelect();
+    paperSelect.value = currentPaperId;
+    refreshPaperUI();
+    syncPaperEditorFields();
+    recalcExposure();
+    Store.saveSettings({ ...Store.loadSettings(), cameraId: currentCameraId, paperId: currentPaperId, facingMode: webcamFacingMode });
+  });
+
+  btnNewPaper.addEventListener('click', () => {
+    const created = Store.addPaper({
+      name: 'Mi papel nuevo',
+      iso: parseFloat(paperIso.value) || 3,
+      reciprocityP: parseFloat(paperRec.value) || 0.85,
+      size: (paperSize.value || '').trim() || '4x5"'
+    });
+    currentPaperId = created.id;
+    populatePaperSelect();
+    paperSelect.value = currentPaperId;
+    refreshPaperUI();
+    syncPaperEditorFields();
+    recalcExposure();
+  });
+
+  btnDeletePaper.addEventListener('click', () => {
+    const papers = Store.getPapers();
+    if (papers.length <= 1) { showImageError('Debe quedar al menos un papel.'); return; }
+    const name = getCurrentPaper()?.name || 'este papel';
+    if (!confirm(`¿Borrar "${name}"?`)) return;
+    Store.deletePaper(currentPaperId);
+    currentPaperId = Store.getPapers()[0].id;
+    populatePaperSelect();
+    paperSelect.value = currentPaperId;
+    refreshPaperUI();
+    syncPaperEditorFields();
+    recalcExposure();
+  });
+
+  btnFlipCamera.addEventListener('click', () => { flipCamera().catch(() => {}); });
+
+  // --- Init ---
+  (function init() {
+    const settings = Store.loadSettings();
+    currentCameraId = settings.cameraId || Store.getCameras()[0]?.id || null;
+    currentPaperId = settings.paperId || Store.getPapers()[0]?.id || null;
+    webcamFacingMode = settings.facingMode === 'user' ? 'user' : 'environment';
+    updateFlipButtonLabel();
+
+    populateCameraSelect();
+    populatePaperSelect();
+    refreshCameraUI();
+    refreshPaperUI();
+    resetDarkroomUI();
+    updateSceneInfo(currentSceneKey);
+    updateExposureUI();
+  })();
+});

@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Estenopo: simulador web de fotografía estenopeica. Expón, revela y positiva tus fotos como en un laboratorio analógico.">
+  <meta name="theme-color" content="#1a1816">
+  <title>ESTENOPO · Cámara estenopeica web y laboratorio analógico</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='10' y='14' width='44' height='40' rx='6' fill='%23888'/%3E%3Crect x='10' y='10' width='44' height='8' rx='3' fill='%23aaa'/%3E%3Ccircle cx='32' cy='36' r='4' fill='%23111'/%3E%3Ccircle cx='32' cy='36' r='2' fill='%23d4a373'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <header>
+    <div class="brand-wrapper">
+      <div class="can-icon" aria-hidden="true" title="Cámara estenopeica artesanal"></div>
+      <div class="brand">
+        <h1>ESTENOPO</h1>
+        <p>Cámara estenopeica web · laboratorio analógico</p>
+      </div>
+    </div>
+
+    <nav class="step-nav" aria-label="Fases del proceso">
+      <button id="navToma" class="step-btn active" data-step="toma" type="button">
+        <span aria-hidden="true">☀️</span> 1. La lata al sol
+      </button>
+      <button id="navDarkroom" class="step-btn" data-step="darkroom" type="button">
+        <span aria-hidden="true">🔴</span> 2. Laboratorio rojo
+      </button>
+      <button id="navTendedero" class="step-btn" data-step="tendedero" type="button">
+        <span aria-hidden="true">🧺</span> 3. El tendedero
+      </button>
+    </nav>
+  </header>
+
+  <main>
+
+    <!-- FASE 1: LA TOMA -->
+    <section id="view-toma" class="view-section active" aria-labelledby="toma-heading">
+      <div class="toma-layout">
+
+        <aside class="controls-card">
+          <h2 class="card-title" id="toma-heading">Ajustes de toma</h2>
+
+          <div class="field-group">
+            <label for="sceneSelect">1. Escena / luz</label>
+            <select id="sceneSelect" class="custom-select">
+              <optgroup label="🇫🇷 Francia">
+                <option value="paris_torre_eiffel">Torre Eiffel (París)</option>
+              </optgroup>
+              <optgroup label="🇪🇸 España">
+                <option value="madrid_telefonica">Edificio Telefónica, Gran Vía (Madrid)</option>
+                <option value="valencia_mercado_central">Mercado Central (Valencia)</option>
+                <option value="valencia_cac">Ciudad de las Artes y las Ciencias (Valencia)</option>
+              </optgroup>
+              <optgroup label="🇯🇵 Japón">
+                <option value="kioto_templo_oro">Templo de Oro Kinkaku-ji (Kioto)</option>
+              </optgroup>
+              <optgroup label="🇨🇳 China">
+                <option value="pekin_ciudad_prohibida">Ciudad Prohibida (Pekín)</option>
+              </optgroup>
+              <optgroup label="🇺🇸 Estados Unidos">
+                <option value="nueva_york_manhattan">Rascacielos de Manhattan (Nueva York)</option>
+                <option value="nueva_york_puente_brooklyn">Puente de Brooklyn (Nueva York)</option>
+              </optgroup>
+              <optgroup label="🇬🇧 Reino Unido">
+                <option value="londres_piccadilly">Piccadilly Circus (Londres)</option>
+              </optgroup>
+              <optgroup label="🇵🇹 Portugal">
+                <option value="lisboa_puente_25_abril">Puente 25 de Abril y el Tajo (Lisboa)</option>
+              </optgroup>
+              <optgroup label="🇳🇱 Países Bajos &amp; 🇧🇪 Bélgica">
+                <option value="amsterdam_canales">Canales y Puentes (Ámsterdam)</option>
+                <option value="brujas_canales">Muelles medievales (Brujas)</option>
+              </optgroup>
+              <optgroup label="📷 Tu entorno">
+                <option value="webcam">Mi cámara en vivo (acumulación real)</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <div class="scene-info-box">
+            <div id="sceneLight" class="scene-light-pill">☀️ Sol brillante</div>
+            <div id="sceneHint" class="scene-hint-text">Cocción rápida: entre 10 y 14 segundos.</div>
+            <div id="sceneLore" class="scene-desc">...</div>
+          </div>
+          <p id="imageError" class="image-error" role="status" aria-live="polite"></p>
+
+          <div class="field-group">
+            <div class="label-row">
+              <label for="cameraSelect">2. Tu cámara estenopeica</label>
+              <button id="btnManageCameras" class="link-btn" type="button" aria-expanded="false" aria-controls="cameraEditor">Gestionar</button>
+            </div>
+            <select id="cameraSelect" class="custom-select"></select>
+            <div class="camera-specs" id="cameraSpecs" aria-live="polite">
+              <span class="spec-chip" id="specFocal">focal —</span>
+              <span class="spec-chip" id="specPinhole">Ø —</span>
+              <span class="spec-chip spec-chip-strong" id="specFNumber">f/—</span>
+              <span class="spec-chip" id="specOptimal">óptimo —</span>
+            </div>
+          </div>
+
+          <div id="cameraEditor" class="editor-panel" hidden>
+            <div class="editor-title">Guardar / editar cámara</div>
+            <div class="editor-grid">
+              <label class="editor-field">Nombre
+                <input id="camName" class="text-input" type="text" placeholder="Ej. Lata de tomate" maxlength="48">
+              </label>
+              <label class="editor-field">Distancia focal (mm)
+                <input id="camFocal" class="text-input" type="number" min="5" max="500" step="0.1" placeholder="45">
+              </label>
+              <label class="editor-field">Diámetro estenopo (mm)
+                <input id="camPinhole" class="text-input" type="number" min="0.05" max="5" step="0.01" placeholder="0.30">
+              </label>
+              <label class="editor-field">Formato visual
+                <select id="camFormat" class="custom-select">
+                  <option value="cilindrica">Cilíndrica (curvada)</option>
+                  <option value="cuadrada">Cuadrada / plana</option>
+                  <option value="panoramica">Panorámica (gran curva)</option>
+                </select>
+              </label>
+            </div>
+            <p class="editor-hint">El número f se calcula como <strong>f = distancia focal / diámetro</strong>. El diámetro óptimo (Lord Rayleigh) se muestra como referencia.</p>
+            <div class="editor-actions">
+              <button id="btnSaveCamera" class="mini-btn primary" type="button">Guardar cámara</button>
+              <button id="btnNewCamera" class="mini-btn" type="button">Nueva</button>
+              <button id="btnDeleteCamera" class="mini-btn danger" type="button">Borrar</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <div class="label-row">
+              <label for="paperSelect">3. Papel fotosensible</label>
+              <button id="btnManagePapers" class="link-btn" type="button" aria-expanded="false" aria-controls="paperEditor">Gestionar</button>
+            </div>
+            <select id="paperSelect" class="custom-select"></select>
+            <div class="camera-specs" id="paperSpecs" aria-live="polite">
+              <span class="spec-chip" id="specIso">ISO —</span>
+              <span class="spec-chip" id="specRec">reciprocidad —</span>
+              <span class="spec-chip" id="specSize">formato —</span>
+            </div>
+          </div>
+
+          <div id="paperEditor" class="editor-panel" hidden>
+            <div class="editor-title">Guardar / editar papel</div>
+            <div class="editor-grid">
+              <label class="editor-field">Nombre
+                <input id="paperName" class="text-input" type="text" placeholder="Ej. Ilford Direct Positive 4x5" maxlength="60">
+              </label>
+              <label class="editor-field">ISO / EI
+                <input id="paperIso" class="text-input" type="number" min="0.1" max="1000" step="0.1" placeholder="3">
+              </label>
+              <label class="editor-field">Factor reciprocidad p (0-1)
+                <input id="paperRec" class="text-input" type="number" min="0.3" max="1" step="0.01" placeholder="0.85">
+              </label>
+              <label class="editor-field">Formato
+                <input id="paperSize" class="text-input" type="text" placeholder="4x5 pulgadas" maxlength="32">
+              </label>
+            </div>
+            <p class="editor-hint">Corrección de reciprocidad (Schwarzschild): <strong>t<sub>corr</sub> = t<sub>med</sub><sup>1/p</sup></strong> para t ≥ 1 s. Usa p=1 si no quieres corrección.</p>
+            <div class="editor-actions">
+              <button id="btnSavePaper" class="mini-btn primary" type="button">Guardar papel</button>
+              <button id="btnNewPaper" class="mini-btn" type="button">Nuevo</button>
+              <button id="btnDeletePaper" class="mini-btn danger" type="button">Borrar</button>
+            </div>
+          </div>
+
+          <div class="exposure-calc" id="exposureCalc" aria-live="polite">
+            <div class="calc-title">Exposición recomendada</div>
+            <div class="calc-main">
+              <span class="calc-time" id="calcTime">—</span>
+              <span class="calc-sub" id="calcTimeDetail">calculando…</span>
+            </div>
+            <div class="calc-grid">
+              <div class="calc-row"><span class="calc-k">Luz escena (EV)</span><span class="calc-v" id="calcEv">—</span></div>
+              <div class="calc-row"><span class="calc-k">Medición (sin reciprocidad)</span><span class="calc-v" id="calcMetered">—</span></div>
+              <div class="calc-row"><span class="calc-k">Corregida (reciprocidad)</span><span class="calc-v" id="calcCorrected">—</span></div>
+            </div>
+            <p class="calc-note" id="calcNote">Basado en f/, ISO del papel y EV de la escena.</p>
+          </div>
+
+          <div class="cook-meter" aria-label="Medidor de exposición">
+            <div class="cook-header">
+              <span class="cook-status" id="cookStatus">Sin exponer (Fría)</span>
+              <span class="cook-time" id="cookTimer" aria-live="off">00.0s</span>
+            </div>
+            <div class="cook-bar-container" role="img" aria-label="Barra de progreso de exposición">
+              <div id="cookBar" class="cook-bar"></div>
+              <div id="targetWindowMarker" class="target-window-marker" title="Zona ideal de cocción"></div>
+            </div>
+            <p id="riskWarning" class="risk-hint">
+              ⚠️ <em>Si destapas muy poco quedará subexpuesta; si te pasas, quemarás la emulsión.</em>
+            </p>
+            <p id="exposureLive" class="sr-only" aria-live="polite">Listo para exponer</p>
+          </div>
+
+          <button id="btnGoToDarkroom" class="to-darkroom-btn" type="button" disabled>
+            <span aria-hidden="true">🏮</span> Llevar lata al laboratorio
+          </button>
+          <p class="hint-small">Consejo: pulsa <kbd>Espacio</kbd> para abrir/cerrar el estenopo.</p>
+        </aside>
+
+        <div class="can-stage">
+          <div class="camera-tin" id="cameraTin">
+            <div class="tin-interior">
+              <img id="referencePhoto" src="assets/photos/paris_torre_eiffel.jpg" alt="Foto de referencia para la simulación estenopeica" crossorigin="anonymous">
+              <video id="webcamVideo" width="800" height="500" autoplay playsinline muted aria-label="Vista de webcam en vivo"></video>
+              <div class="exposure-overlay" aria-hidden="true"></div>
+              <div id="shutterCover" class="shutter-cover">
+                <div id="gafferTape" class="gaffer-tape" role="button" tabindex="0" aria-label="Abrir o cerrar cinta obturadora" title="Haz clic para destapar o tapar la lata">
+                  <span class="tape-label">CINTA OBTURADOR</span>
+                  <div class="pinhole-indicator" title="Estenopo (0.3mm)"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="shutter-action-bar">
+            <button id="btnShutter" class="shutter-trigger-btn" type="button" aria-pressed="false">
+              <span id="shutterIcon" aria-hidden="true">🔓</span>
+              <span id="shutterText">DESTAPAR ESTENOPO (COMENZAR COCCIÓN)</span>
+            </button>
+            <button id="btnFlipCamera" class="flip-camera-btn" type="button" hidden aria-label="Cambiar entre cámara frontal y trasera">
+              <span aria-hidden="true">🔄</span> <span id="flipCameraText">Usar cámara trasera</span>
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- FASE 2: LABORATORIO -->
+    <section id="view-darkroom" class="view-section" aria-labelledby="darkroom-heading">
+      <div class="darkroom-container">
+        <div class="darkroom-header">
+          <div class="safelight-bulb" aria-hidden="true" title="Luz roja inactínica"></div>
+          <h2 id="darkroom-heading">EL CUARTO OSCURO</h2>
+          <p>La imagen latente duerme en la plata. Revela con paciencia: si te pasas, el <strong>velo químico</strong> arruinará la copia.</p>
+        </div>
+
+        <div class="chemical-monitor" id="chemMonitor" aria-live="polite">
+          <div class="chem-metric">
+            <span class="metric-label">TIEMPO EN REVELADOR</span>
+            <span class="metric-val" id="devTimerText">00.0s</span>
+          </div>
+          <div class="chem-metric">
+            <span class="metric-label">ESTADO DE LA EMULSIÓN</span>
+            <span class="metric-val status-pill" id="devStatusPill">En espera</span>
+          </div>
+          <div class="chem-metric">
+            <span class="metric-label">AMENAZA DE VELO QUÍMICO</span>
+            <span class="metric-val" id="fogThreatText" style="color:#588157;">0% (Seguro)</span>
+          </div>
+        </div>
+
+        <div class="trays-wrapper">
+          <div class="chemical-tray active-step" id="trayDev">
+            <div class="tray-title">
+              <span>1. Revelador</span>
+              <span class="tray-step-num">CUBETA A</span>
+            </div>
+            <p class="tray-desc">Sumerge el papel y vigila la aparición de los negros (~10-14s). Agitar acelera el revelado.</p>
+            <button id="btnStartDev" class="tray-action-btn" type="button">
+              <span aria-hidden="true">🧪</span> Sumergir en revelador
+            </button>
+          </div>
+
+          <div class="chemical-tray" id="trayStop">
+            <div class="tray-title">
+              <span>2. Baño de paro</span>
+              <span class="tray-step-num">CUBETA B</span>
+            </div>
+            <p class="tray-desc"><strong>¡ACCIÓN CRÍTICA!</strong> Pulsa en el instante exacto para frenar el revelado antes de que se vele.</p>
+            <button id="btnStartStop" class="tray-action-btn stop-critical-btn" type="button" disabled>
+              <span aria-hidden="true">🛑</span> Aplicar baño de paro
+            </button>
+          </div>
+
+          <div class="chemical-tray" id="trayFix">
+            <div class="tray-title">
+              <span>3. Fijador</span>
+              <span class="tray-step-num">CUBETA C</span>
+            </div>
+            <p class="tray-desc">Disuelve las sales de plata no expuestas para que sea permanente a la luz.</p>
+            <button id="btnStartFix" class="tray-action-btn" type="button" disabled>
+              <span aria-hidden="true">✨</span> Fijar emulsión
+            </button>
+          </div>
+        </div>
+
+        <div class="basin-station">
+          <div class="basin-paper-frame" id="paperFrame" tabindex="0" role="button" aria-label="Agitar la cubeta (también puedes hacer clic)">
+            <canvas id="darkroomCanvas" width="800" height="500"></canvas>
+          </div>
+
+          <div class="basin-controls">
+            <button id="btnAgitate" class="agitate-btn" type="button">
+              <span aria-hidden="true">🌊</span> Agitar cubeta (+50% velocidad)
+            </button>
+
+            <div class="paper-tone-selector">
+              <label for="toneSelect">Papel baritado:</label>
+              <select id="toneSelect" class="custom-select" style="padding:0.4rem 0.6rem; font-size:0.8rem;">
+                <option value="classic">Plata baritada (B/N puro)</option>
+                <option value="warm">Virado al té/café (cálido)</option>
+                <option value="selenium">Virado al selenio (púrpura profundo)</option>
+              </select>
+            </div>
+
+            <button id="btnPositivar" class="to-darkroom-btn secondary-action" type="button" disabled>
+              <span aria-hidden="true">☀️</span> Positivar por contacto
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- FASE 3: TENDEDERO -->
+    <section id="view-tendedero" class="view-section" aria-labelledby="tendedero-heading">
+      <div class="drying-line-wrapper">
+        <h2 id="tendedero-heading" class="sr-only">El tendedero</h2>
+
+        <div class="clothesline">
+          <div class="clothespin" aria-hidden="true"></div>
+        </div>
+
+        <div class="hanging-photo-card" id="hangingCard">
+          <div class="hanging-photo-image">
+            <canvas id="finalPrintCanvas" width="800" height="500"></canvas>
+          </div>
+
+          <div class="photo-caption">
+            <div>
+              <div class="caption-title" id="cardCityTitle">Torre Eiffel (París, Francia)</div>
+              <div class="caption-meta" id="cardMetaInfo">12.1s de cocción · Lata Cilíndrica f/180</div>
+            </div>
+            <div class="rubber-stamp" id="cardStamp">ESTENOPO · ENLATADA</div>
+          </div>
+        </div>
+
+        <div class="verdict-card" id="verdictCard">
+          <div class="verdict-header">
+            <span class="verdict-badge" id="verdictBadge">🌟 EVALUACIÓN FINAL</span>
+            <h3 id="verdictTitle">¡Cocción magistral!</h3>
+          </div>
+
+          <div class="verdict-grid">
+            <div class="verdict-item">
+              <span class="v-label">☀️ FUEGO DE LA LUZ (EXPOSICIÓN):</span>
+              <p id="verdictExposureText" class="v-text">Óptimo: has clavado el tiempo.</p>
+            </div>
+            <div class="verdict-item">
+              <span class="v-label">🧪 ALQUIMIA (REVELADO):</span>
+              <p id="verdictChemicalText" class="v-text">Plata metálica en su justo contraste.</p>
+            </div>
+          </div>
+
+          <div class="verdict-advice" id="verdictAdvice">
+            «Una toma digna del archivo de ciudades enlatadas.»
+          </div>
+        </div>
+
+        <div class="gallery-actions">
+          <button id="btnDownload" class="action-btn-primary" type="button">
+            <span aria-hidden="true">💾</span> Descargar positivo (PNG)
+          </button>
+          <button id="btnNewShot" class="action-btn-secondary" type="button">
+            <span aria-hidden="true">🔄</span> Enlatar otra obra
+          </button>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    <div class="manifesto-box">
+      <p class="manifesto-quote">
+        «No disparamos fotos: las cocinamos a fuego lento. Mientras el mundo corre con sus pantallas y sus ráfagas,
+        abrimos una lata, contamos los segundos con el pulso del sol y dejamos que la luz pinte lo que de verdad permanece.»
+      </p>
+      <div class="manifesto-author">
+        — Homenaje al proyecto <em>Fotolateras</em> de Lola Barcia Albacar y Marinela Forcadell Breva
+      </div>
+    </div>
+  </footer>
+
+  <script src="js/audio.js"></script>
+  <script src="js/photo-catalog.js"></script>
+  <script src="js/exposure.js"></script>
+  <script src="js/pinhole-engine.js"></script>
+  <script src="js/darkroom.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

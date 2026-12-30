@@ -1,0 +1,247 @@
+// Pinhole Engine: simulación de cámara estenopeica.
+// - Modo foto: genera negativo a partir de una imagen estática y el tiempo de exposición.
+// - Modo webcam: acumula fotogramas reales (las partes en movimiento se desvanecen).
+
+class PinholeEngine {
+  constructor(width = 800, height = 500) {
+    this.width = width;
+    this.height = height;
+
+    this.sourceCanvas = document.createElement('canvas');
+    this.sourceCanvas.width = width;
+    this.sourceCanvas.height = height;
+    this.sourceCtx = this.sourceCanvas.getContext('2d', { willReadFrequently: true });
+
+    this.outputCanvas = document.createElement('canvas');
+    this.outputCanvas.width = width;
+    this.outputCanvas.height = height;
+    this.outputCtx = this.outputCanvas.getContext('2d');
+
+    this.accumR = new Float32Array(width * height);
+    this.accumG = new Float32Array(width * height);
+    this.accumB = new Float32Array(width * height);
+
+    this.frameCount = 0;
+    this.isExposing = false;
+    this.exposureStartTime = 0;
+    this.totalExposureTime = 0;
+
+    this.curvatures = {
+      cilindrica: 0.65,
+      cuadrada: 0.15,
+      panoramica: 0.95
+    };
+    this.currentCan = 'cilindrica';
+    this.targetScene = null;
+  }
+
+  setCanType(type) {
+    if (this.curvatures[type] !== undefined) this.currentCan = type;
+  }
+
+  setSceneMetadata(sceneMeta) {
+    this.targetScene = sceneMeta || null;
+  }
+
+  reset() {
+    this.isExposing = false;
+    this.frameCount = 0;
+    this.totalExposureTime = 0;
+    this.exposureStartTime = 0;
+    this.accumR.fill(0);
+    this.accumG.fill(0);
+    this.accumB.fill(0);
+  }
+
+  startExposure() {
+    this.reset();
+    this.isExposing = true;
+    this.exposureStartTime = performance.now();
+  }
+
+  stopExposure() {
+    if (!this.isExposing) return this.totalExposureTime;
+    this.isExposing = false;
+    this.totalExposureTime = (performance.now() - this.exposureStartTime) / 1000;
+    return this.totalExposureTime;
+  }
+
+  // Acumula un frame real (webcam/vídeo). Esto crea el efecto fantasma.
+  captureFrame(sourceElement, { mirror = false } = {}) {
+    if (!this.isExposing || !sourceElement) return;
+    const w = this.width;
+    const h = this.height;
+    try {
+      if (mirror) {
+        this.sourceCtx.save();
+        this.sourceCtx.translate(w, 0);
+        this.sourceCtx.scale(-1, 1);
+        this.sourceCtx.drawImage(sourceElement, 0, 0, w, h);
+        this.sourceCtx.restore();
+      } else {
+        this.sourceCtx.drawImage(sourceElement, 0, 0, w, h);
+      }
+    } catch (_) {
+      return; // vídeo no listo todavía
+    }
+    const imgData = this.sourceCtx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+    const len = w * h;
+    for (let i = 0; i < len; i++) {
+      const idx = i * 4;
+      this.accumR[i] += data[idx];
+      this.accumG[i] += data[idx + 1];
+      this.accumB[i] += data[idx + 2];
+    }
+    this.frameCount++;
+  }
+
+  getExposureRatio() {
+    const ideal = (this.targetScene && this.targetScene.idealTime) ? this.targetScene.idealTime : 12.0;
+    return Math.max(0.05, this.totalExposureTime / ideal);
+  }
+
+  _sourceReady(el) {
+    if (!el) return false;
+    if (el.tagName === 'VIDEO') return el.readyState >= 2 && el.videoWidth > 0;
+    if (el.tagName === 'IMG') return el.complete && el.naturalWidth > 0;
+    return true;
+  }
+
+  // Genera el negativo. Si hay acumulación real (webcam), la usa.
+  // Si no, usa la imagen estática escalada por ratio de exposición.
+  generateNegativeFromSource(baseImageElement) {
+    const w = this.width;
+    const h = this.height;
+    const hasAccumulation = this.frameCount > 0;
+
+    let baseData = null;
+    if (!hasAccumulation) {
+      this.sourceCtx.clearRect(0, 0, w, h);
+      if (this._sourceReady(baseImageElement)) {
+        try { this.sourceCtx.drawImage(baseImageElement, 0, 0, w, h); } catch (_) {}
+      } else {
+        // fondo neutro si no hay imagen
+        this.sourceCtx.fillStyle = '#808080';
+        this.sourceCtx.fillRect(0, 0, w, h);
+      }
+      baseData = this.sourceCtx.getImageData(0, 0, w, h).data;
+    }
+
+    const imgData = this.outputCtx.createImageData(w, h);
+    const data = imgData.data;
+    const curvature = this.curvatures[this.currentCan] || 0.5;
+    const centerX = w / 2;
+    const centerY = h / 2;
+    const maxRadius = Math.hypot(centerX, centerY);
+    const expRatio = this.getExposureRatio();
+
+    // Para acumulación real: normalizamos por nº de frames y por tiempo ideal
+    // para que el "punto óptimo" sea comparable al modo foto.
+    const ideal = (this.targetScene && this.targetScene.idealTime) ? this.targetScene.idealTime : 12.0;
+    const accumScale = hasAccumulation ? (1 / this.frameCount) * (this.totalExposureTime / ideal) : 0;
+
+    for (let y = 0; y < h; y++) {
+      const dy = y - centerY;
+      for (let x = 0; x < w; x++) {
+        const dx = x - centerX;
+        let sx = x;
+        let sy = y;
+        if (curvature > 0.05) {
+          const nx = dx / centerX;
+          const ny = dy / centerY;
+          const r2 = nx * nx + ny * ny;
+          const factor = 1 + curvature * 0.32 * r2;
+          sx = Math.round(centerX + dx * factor);
+          sy = Math.round(centerY + dy * factor);
+        }
+
+        const destIdx = (y * w + x) * 4;
+        if (sx < 0 || sx >= w || sy < 0 || sy >= h) {
+          data[destIdx] = 248; data[destIdx + 1] = 248; data[destIdx + 2] = 244; data[destIdx + 3] = 255;
+          continue;
+        }
+
+        const srcI = sy * w + sx;
+        let lum;
+        if (hasAccumulation) {
+          const r = this.accumR[srcI] * accumScale;
+          const g = this.accumG[srcI] * accumScale;
+          const b = this.accumB[srcI] * accumScale;
+          lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        } else {
+          const srcIdx = srcI * 4;
+          lum = 0.299 * baseData[srcIdx] + 0.587 * baseData[srcIdx + 1] + 0.114 * baseData[srcIdx + 2];
+          lum = lum * expRatio;
+        }
+
+        // Viñeteo óptico (cos4 aproximado)
+        const dist = Math.hypot(dx, dy);
+        const vignette = Math.max(0, 1 - Math.pow(dist / maxRadius, 2.0) * 0.65);
+        const exposedLight = lum * vignette;
+
+        // Negativo: mucha luz -> denso/oscuro; poca luz -> claro
+        let negVal = 255 - exposedLight;
+
+        // Solarización suave en sobreexposición extrema
+        const solarThreshold = 2.8;
+        if (expRatio > solarThreshold && lum > 160) {
+          const t = Math.min(1, (expRatio - solarThreshold) / 1.5);
+          negVal = negVal * (1 - t) + ((exposedLight - 255) * 0.4) * t;
+        }
+
+        negVal = Math.max(0, Math.min(255, negVal));
+        const grain = (Math.random() - 0.5) * 12;
+        negVal = Math.max(0, Math.min(255, negVal + grain));
+
+        data[destIdx] = negVal;
+        data[destIdx + 1] = negVal;
+        data[destIdx + 2] = negVal;
+        data[destIdx + 3] = 255;
+      }
+    }
+
+    return imgData;
+  }
+
+  // Positivo por contacto. devReport: { chemicalFog: 0..1, devRatio }
+  createContactPositive(negativeImageData, tone = 'classic', devReport = {}) {
+    const w = negativeImageData.width;
+    const h = negativeImageData.height;
+    const posData = this.outputCtx.createImageData(w, h);
+    const src = negativeImageData.data;
+    const dst = posData.data;
+
+    let rMult = 1.0, gMult = 1.0, bMult = 1.0;
+    if (tone === 'warm') { rMult = 1.10; gMult = 0.98; bMult = 0.82; }
+    else if (tone === 'selenium') { rMult = 0.94; gMult = 0.96; bMult = 1.08; }
+
+    const chemicalFog = Math.max(0, Math.min(1, devReport.chemicalFog || 0));
+    const devRatio = devReport.devRatio !== undefined ? devReport.devRatio : 1.0;
+
+    for (let i = 0; i < src.length; i += 4) {
+      const negVal = src[i];
+      let posVal = 255 - negVal;
+
+      if (devRatio < 0.7) {
+        posVal = posVal * (0.4 + devRatio * 0.6);
+      } else {
+        posVal = Math.pow(posVal / 255, 1.25) * 255;
+      }
+
+      if (chemicalFog > 0) {
+        const fogVal = 40 + (chemicalFog * 130);
+        posVal = posVal * (1 - chemicalFog * 0.8) + (fogVal * chemicalFog);
+      }
+
+      dst[i] = Math.max(0, Math.min(255, posVal * rMult));
+      dst[i + 1] = Math.max(0, Math.min(255, posVal * gMult));
+      dst[i + 2] = Math.max(0, Math.min(255, posVal * bMult));
+      dst[i + 3] = 255;
+    }
+
+    return posData;
+  }
+}
+
+window.PinholeEngine = PinholeEngine;
